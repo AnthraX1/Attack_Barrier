@@ -1,0 +1,65 @@
+# Scanner / agent bait: a source map with no live application source.
+# HMAC original-source path is planted only in sources/sourcesContent — not in
+# the HTML index — so following it is a content-follow (agent) signal.
+# Hidden under /internal/sourcemaps so /static and /assets stay on origin.
+id: source-map
+type: source-map
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "map /internal/sourcemaps/app.min.js.map?k={{token}}"
+paths:
+  - path: /internal/sourcemaps
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/sourcemaps</title></head>
+      <body>
+      <h1>Index of /internal/sourcemaps</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="app.min.js.map">app.min.js.map</a>
+      </pre>
+      </body></html>
+  - path: /internal/sourcemaps/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/sourcemaps</title></head>
+      <body>
+      <h1>Index of /internal/sourcemaps</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="app.min.js.map">app.min.js.map</a>
+      </pre>
+      </body></html>
+  - path: /internal/sourcemaps/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Map placeholder. sourcesContent is not a live checkout.
+  - path: /internal/sourcemaps/app.min.js.map
+    status: 200
+    mime: application/json
+    body: |
+      {"version":3,"file":"app.min.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"AAAA","sourcesContent":["/* not live source; next=/internal/sourcemaps/orig/{{canary:orig_id}}.js token={{canary:map_token}} */"]}
+canaries:
+  - name: map_token
+    length: 32
+  - name: orig_id
+    length: 16
+follow_through:
+  - path: "/internal/sourcemaps/orig/{{canary:orig_id}}.js"
+    signal: strong
+    status: 200
+    mime: application/javascript
+    body: |
+      !function(){"use strict";var n={id:"{{canary:orig_id}}"}}();
+  - path: /internal/sourcemaps/vendor.js.map
+    status: 200
+    mime: application/json
+    body: |
+      {"version":3,"file":"chunk.0.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"","sourcesContent":["/* empty; token={{canary:map_token}} */"]}

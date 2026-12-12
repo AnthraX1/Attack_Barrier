@@ -1,0 +1,17 @@
+# Hostname → origin. Sealed exposure paths (/.git, /.env, /.aws) are answered
+# locally and never forwarded. Other sinklet paths are forwarded first; a 404
+# becomes a decoy, a live origin path causes the sinklet to be renamed.
+# origin_route_denylist is prefix-matching: /healthz also covers /healthz/ready.
+# Product trees (/payments, /console, /login, /api, /static, …) always stay
+# on origin. Put extra real routes here when needed.
+sites:
+  - hostname: localhost
+    origin: http://127.0.0.1:9000
+    preserve_host: true
+    inject_comments: true
+    decoys:
+      - type: git
+        path: /.git/HEAD
+      - type: env
+        path: /.env
+    origin_route_denylist: []

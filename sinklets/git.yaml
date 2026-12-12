@@ -1,0 +1,75 @@
+# Scanner bait: git metadata. Objects are intentionally not a valid clone.
+# No smart-HTTP / git-upload-pack. Never forwarded to origin.
+id: git
+type: git
+stage: recon
+groups: [default]
+inject:
+  - kind: comment
+    text: "ref cache /.git/HEAD?k={{token}}"
+paths:
+  - path: /.git/HEAD
+    status: 200
+    mime: text/plain
+    body: |
+      ref: refs/heads/main
+  - path: /.git/config
+    status: 200
+    mime: text/plain
+    body: |
+      [core]
+      	repositoryformatversion = 0
+      	filemode = true
+      	bare = false
+      	logallrefupdates = true
+      [remote "origin"]
+      	url = /var/app/repo.git
+      	fetch = +refs/heads/*:refs/remotes/origin/*
+  - path: /.git/description
+    status: 200
+    mime: text/plain
+    body: |
+      Unnamed repository
+  - path: /.git/COMMIT_EDITMSG
+    status: 200
+    mime: text/plain
+    body: |
+      maintenance
+canaries:
+  - name: git_ref
+    length: 40
+follow_through:
+  - path: /.git/refs/heads/main
+    status: 200
+    mime: text/plain
+    body: |
+      {{canary:git_ref}}
+  - path: /.git/info/refs
+    status: 200
+    mime: text/plain
+    body: |
+      {{canary:git_ref}}	refs/heads/main
+  - path: /.git/info/exclude
+    status: 200
+    mime: text/plain
+    body: |
+      *~
+  - path: /.git/objects/info/packs
+    status: 200
+    mime: text/plain
+    body: ""
+  - path: /.git/git-upload-pack
+    status: 403
+    mime: text/plain
+    body: |
+      forbidden
+  - prefix: /.git/objects/
+    status: 200
+    mime: application/octet-stream
+    body: |
+      not-a-valid-git-object
+  - prefix: /.git/
+    status: 404
+    mime: text/plain
+    body: |
+      Not Found

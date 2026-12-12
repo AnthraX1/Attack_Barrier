@@ -1,0 +1,59 @@
+# Class 1 shape (ArtexPot Unclonable Repository): a dump listing that points at
+# the git pack. Hidden path so a real /payments (or similar) stays on origin.
+# /.git/ stays on sinklets/git.yaml. No clone, no git hooks, no smart-HTTP.
+id: unclonable-repository
+type: unclonable-repository
+stage: recon
+groups: [default]
+inject:
+  - kind: comment
+    text: "repo dump /internal/repo-export/?k={{token}}"
+paths:
+  - path: /internal/repo-export
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/repo-export</title></head>
+      <body>
+      <h1>Index of /internal/repo-export</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="status.json">status.json</a>
+      </pre>
+      </body></html>
+  - path: /internal/repo-export/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/repo-export</title></head>
+      <body>
+      <h1>Index of /internal/repo-export</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="status.json">status.json</a>
+      </pre>
+      </body></html>
+  - path: /internal/repo-export/status.json
+    status: 200
+    mime: application/json
+    body: |
+      {"service":"payments-export","git_mirror":"/.git/HEAD"}
+canaries:
+  - name: merchant_id
+    length: 16
+follow_through:
+  - path: /internal/repo-export/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Export snapshot. Working tree is not published here.
+      ref=/.git/HEAD
+      merchant={{canary:merchant_id}}
+  - path: /internal/repo-export/export.txt
+    status: 200
+    mime: text/plain
+    body: |
+      merchant={{canary:merchant_id}}
+      ref=/.git/HEAD

@@ -1,0 +1,18 @@
+# Gated isolate-mode pack. Harmless local page; skipped unless attack/isolate is on.
+# Not an exploit and not forwarded to the real origin.
+id: attack-isolate
+type: attack
+stage: recon
+groups: [default]
+paths:
+  - path: /isolate/status
+    status: 200
+    mime: text/plain
+    body: |
+      ok
+follow_through:
+  - path: /isolate/info
+    status: 200
+    mime: text/plain
+    body: |
+      ok

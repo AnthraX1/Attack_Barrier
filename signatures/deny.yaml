@@ -1,0 +1,19 @@
+# Substrings that must never appear in planted or decoy bodies.
+# Known honeypot banners (cowrie/kippo/opencanary/glastopf/dionaea) plus
+# self-attestation phrases. Origin bodies are not rewritten.
+deny:
+  - "SSH-2.0-OpenSSH_6.0p1 Debian-4+deb7u2"
+  - "SSH-2.0-OpenSSH_5.1p1 Debian-4"
+  - "SSH-2.0-OpenSSH_5.1p1 Debian-5"
+  - "bad packet length"
+  - "FTP server ready"
+  - "Apache/2.2.22 (Ubuntu)"
+  - "5.5.43-0ubuntu0.14.04.1"
+  - "My Resource/"
+  - "Nepenthes Development Team"
+  - "dionaea.carnivore.it"
+attestation:
+  - "honeypot"
+  - "tarpit"
+  - "defense proxy"
+  - "this is a trap"

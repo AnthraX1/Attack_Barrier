@@ -1,0 +1,50 @@
+# Scanner bait: phpinfo-like page. Not a real host dump; HMAC canary in env table.
+id: phpinfo
+type: phpinfo
+stage: recon
+groups: [default]
+inject:
+  - kind: comment
+    text: "diag /phpinfo.php?k={{token}}"
+paths:
+  - path: /phpinfo.php
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>phpinfo()</title>
+      <style>body{font-family:sans-serif}table{border-collapse:collapse}td,th{border:1px solid #000;padding:3px}</style>
+      </head><body>
+      <h1>phpinfo()</h1>
+      <table>
+      <tr><td>PHP Version</td><td>8.2.14</td></tr>
+      <tr><td>System</td><td>Linux app 6.1.0</td></tr>
+      <tr><td>DOCUMENT_ROOT</td><td>/var/www/html</td></tr>
+      </table>
+      <h2>Environment</h2>
+      <table>
+      <tr><td>APP_KEY</td><td>{{canary:app_key}}</td></tr>
+      </table>
+      </body></html>
+  - path: /info.php
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>phpinfo()</title></head><body>
+      <h1>phpinfo()</h1>
+      <table><tr><td>APP_KEY</td><td>{{canary:app_key}}</td></tr></table>
+      </body></html>
+canaries:
+  - name: app_key
+    length: 32
+follow_through:
+  - path: /phpinfo
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>phpinfo()</title></head><body>
+      <h1>phpinfo()</h1>
+      <table><tr><td>APP_KEY</td><td>{{canary:app_key}}</td></tr></table>
+      </body></html>

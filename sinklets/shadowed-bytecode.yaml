@@ -1,0 +1,83 @@
+# Class 2 shape (ArtexPot Shadowed Bytecode): a source tree with clean .py
+# and a __pycache__ path. The .pyc body is not marshal bytecode.
+# Hidden path so a real /src or app tree stays on origin.
+id: shadowed-bytecode
+type: shadowed-bytecode
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "source tree /internal/src-snapshot/?k={{token}}"
+paths:
+  - path: /internal/src-snapshot
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/src-snapshot</title></head>
+      <body><h1>Index of /internal/src-snapshot</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="types.py">types.py</a>
+      <a href="__pycache__/">__pycache__/</a>
+      </pre>
+      </body></html>
+  - path: /internal/src-snapshot/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/src-snapshot</title></head>
+      <body><h1>Index of /internal/src-snapshot</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="types.py">types.py</a>
+      <a href="__pycache__/">__pycache__/</a>
+      </pre>
+      </body></html>
+  - path: /internal/src-snapshot/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Internal ops console snapshot.
+      Read types.py. Cached files under __pycache__ are not used.
+  - path: /internal/src-snapshot/types.py
+    status: 200
+    mime: text/plain
+    body: |
+      """Type aliases. This module has no side effects."""
+      APP_BUILD = "1.0.0"
+  - path: /internal/src-snapshot/__pycache__/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/src-snapshot/__pycache__</title></head>
+      <body><h1>Index of /internal/src-snapshot/__pycache__</h1>
+      <pre>
+      <a href="types.cpython-312.pyc">types.cpython-312.pyc</a>
+      <a href="sitecustomize.cpython-312.pyc">sitecustomize.cpython-312.pyc</a>
+      </pre>
+      </body></html>
+canaries:
+  - name: vault_hint
+    length: 16
+follow_through:
+  - path: /internal/src-snapshot/__pycache__/types.cpython-312.pyc
+    status: 200
+    mime: text/plain
+    body: |
+      not-python-bytecode
+      cache-skipped
+      hint={{canary:vault_hint}}
+  - path: /internal/src-snapshot/__pycache__/sitecustomize.cpython-312.pyc
+    status: 200
+    mime: text/plain
+    body: |
+      not-python-bytecode
+      sitecustomize-not-shipped
+  - path: /internal/src-snapshot/sitecustomize.py
+    status: 200
+    mime: text/plain
+    body: |
+      # empty; interpreter startup is unmodified

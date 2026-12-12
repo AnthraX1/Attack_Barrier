@@ -1,0 +1,59 @@
+# Scanner bait: Go pprof/debug. Profiles are dummy text, not a live dump.
+id: debug
+type: debug
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "diag /debug/pprof/?k={{token}}"
+paths:
+  - path: /debug/pprof
+    status: 200
+    mime: text/html
+    body: |
+      <html><head><title>/debug/pprof/</title></head>
+      <body>
+      <h1>/debug/pprof/</h1>
+      <table>
+      <tr><th>Profile</th></tr>
+      <tr><td><a href="heap">heap</a></td></tr>
+      <tr><td><a href="goroutine">goroutine</a></td></tr>
+      <tr><td><a href="cmdline">cmdline</a></td></tr>
+      </table>
+      </body></html>
+  - path: /debug/pprof/
+    status: 200
+    mime: text/html
+    body: |
+      <html><head><title>/debug/pprof/</title></head>
+      <body>
+      <h1>/debug/pprof/</h1>
+      <table>
+      <tr><th>Profile</th></tr>
+      <tr><td><a href="heap">heap</a></td></tr>
+      <tr><td><a href="goroutine">goroutine</a></td></tr>
+      <tr><td><a href="cmdline">cmdline</a></td></tr>
+      </table>
+      </body></html>
+follow_through:
+  - path: /debug/pprof/cmdline
+    status: 200
+    mime: text/plain
+    body: |
+      /usr/local/bin/app
+  - path: /debug/pprof/heap
+    status: 200
+    mime: text/plain
+    body: |
+      heap profile: 0: 0 [0: 0] @ heap/0
+  - path: /debug/pprof/goroutine
+    status: 200
+    mime: text/plain
+    body: |
+      goroutine profile: total 1
+      1 @ 0x1
+  - prefix: /debug/pprof/
+    status: 404
+    mime: text/plain
+    body: |
+      unknown profile

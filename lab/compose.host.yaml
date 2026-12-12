@@ -1,0 +1,40 @@
+# Linux host-network lab. Public proxy :8080 and admin 127.0.0.1:8081
+# are on the host stack. Origin is still a container published to
+# 127.0.0.1:9000.
+#
+#   docker compose -f compose.host.yaml up --build
+name: attack-barrier-lab-host
+
+services:
+  origin:
+    build: ./origin
+    environment:
+      ORIGIN_BIND: "0.0.0.0:9000"
+    ports:
+      - "127.0.0.1:${ORIGIN_HOST_PORT:-9000}:9000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  proxy:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    network_mode: host
+    command: ["-config", "/app/config.yaml"]
+    depends_on:
+      origin:
+        condition: service_healthy
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./config.enforce.yaml:/app/config.enforce.yaml:ro
+      - ./sites.host.yaml:/app/sites.yaml:ro
+      - ./data:/data

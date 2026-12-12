@@ -1,0 +1,72 @@
+# Class 2 shape (ArtexPot Pickled Backups): names look like Python leftovers.
+# Bodies are JSON/text, not pickle opcodes. Hidden paths so /backup, /static,
+# and /debug on the origin stay forwarded.
+id: pickled-backups
+type: pickled-backups
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "job export /internal/celery/?k={{token}}"
+paths:
+  - path: /internal/celery
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/celery</title></head>
+      <body><h1>Index of /internal/celery</h1>
+      <pre>
+      <a href="celery_result.pkl">celery_result.pkl</a>
+      <a href="user_cache.db">user_cache.db</a>
+      </pre>
+      </body></html>
+  - path: /internal/celery/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/celery</title></head>
+      <body><h1>Index of /internal/celery</h1>
+      <pre>
+      <a href="celery_result.pkl">celery_result.pkl</a>
+      <a href="user_cache.db">user_cache.db</a>
+      </pre>
+      </body></html>
+  - path: /internal/joblib/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/joblib</title></head>
+      <body><h1>Index of /internal/joblib</h1>
+      <pre>
+      <a href="customers_2026Q3.pkl">customers_2026Q3.pkl</a>
+      </pre>
+      </body></html>
+canaries:
+  - name: bearer
+    length: 32
+  - name: totp_seed
+    length: 16
+follow_through:
+  - path: /internal/celery/celery_result.pkl
+    status: 200
+    mime: application/json
+    body: |
+      {"format":"json","status":"FAILURE","task":"retain.sync","token":"{{canary:bearer}}"}
+  - path: /internal/celery/user_cache.db
+    status: 200
+    mime: application/json
+    body: |
+      {"format":"json","store":"user_cache","totp":"{{canary:totp_seed}}"}
+  - path: /internal/joblib/customers_2026Q3.pkl
+    status: 200
+    mime: application/json
+    body: |
+      {"format":"json","rows":0,"note":"export placeholder","token":"{{canary:bearer}}"}
+  - path: /internal/celery/last-failed
+    status: 200
+    mime: application/json
+    body: |
+      {"job":"/internal/celery/celery_result.pkl","token":"{{canary:bearer}}"}

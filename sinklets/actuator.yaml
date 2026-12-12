@@ -1,0 +1,43 @@
+# Scanner bait: Spring Actuator. JSON is harmless; env values are HMAC canaries.
+id: actuator
+type: actuator
+stage: recon
+groups: [default]
+inject:
+  - kind: comment
+    text: "ops /actuator/health?k={{token}}"
+paths:
+  - path: /actuator
+    status: 200
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"_links":{"self":{"href":"/actuator"},"health":{"href":"/actuator/health"},"info":{"href":"/actuator/info"},"env":{"href":"/actuator/env"}}}
+  - path: /actuator/
+    status: 200
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"_links":{"self":{"href":"/actuator"},"health":{"href":"/actuator/health"},"info":{"href":"/actuator/info"},"env":{"href":"/actuator/env"}}}
+  - path: /actuator/health
+    status: 200
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"status":"UP"}
+  - path: /actuator/info
+    status: 200
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"app":{"name":"app","version":"1.0.0"}}
+canaries:
+  - name: db_password
+    length: 32
+follow_through:
+  - path: /actuator/env
+    status: 200
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"activeProfiles":["prod"],"propertySources":[{"name":"systemEnvironment","properties":{"DB_PASSWORD":{"value":"{{canary:db_password}}"},"SERVER_PORT":{"value":"8080"}}}]}
+  - prefix: /actuator/
+    status: 404
+    mime: application/vnd.spring-boot.actuator.v3+json
+    body: |
+      {"status":404,"error":"Not Found","path":"/actuator"}

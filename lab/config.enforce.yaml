@@ -1,0 +1,31 @@
+# Lab overlay: enforce + block after trip. Same bind rules as config.yaml.
+# Start a fresh data dir so observe-mode groups are not reused.
+
+listen:
+  public: ":8080"
+  admin: "127.0.0.1:8081"
+
+data_dir: /data
+sites_file: /app/sites.yaml
+sinklets_dir: /app/sinklets
+
+identity:
+  cookie_name: sid
+  cookie_ttl: 87600h
+
+trip:
+  threshold: 2
+
+mode:
+  policy: enforce
+  default: pass-through
+  after_trip: block
+  isolate_origin: ""
+  signatures_file: /app/signatures/deny.yaml
+
+attack_mode_acknowledged: false
+
+llm:
+  enabled: false
+  base_url: ""
+  model: ""

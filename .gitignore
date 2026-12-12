@@ -29,6 +29,20 @@ go.work.sum
 # env file
 .env
 
+# runtime data (SQLite, admin credential, HMAC key)
+/data/
+/lab/data/
+/lab/data-enforce/
+/lab/bin/
+
+# local binary
+/attack-barrier
+
+# frontend
+/web/node_modules/
+/web/.next/
+/web/out/
+
 # Editor/IDE
 # .idea/
 # .vscode/

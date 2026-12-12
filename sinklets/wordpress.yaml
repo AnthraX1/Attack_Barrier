@@ -1,0 +1,44 @@
+# Scanner bait: WordPress-like generator meta plus inert follow-through files.
+# No login form and no credential capture.
+id: wordpress
+type: wordpress
+stage: recon
+groups: [default]
+inject:
+  - kind: meta
+    name: generator
+    content: "WordPress 6.4.3"
+  - kind: comment
+    text: "generator WordPress 6.4.3"
+paths:
+  - path: /wp-includes/wlwmanifest.xml
+    status: 200
+    mime: text/xml
+    body: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns="http://schemas.microsoft.com/wlw/manifest/weblog">
+      <options><clientType>WordPress</clientType></options>
+      </manifest>
+  - path: /wp-includes/version.php
+    status: 200
+    mime: text/plain
+    body: |
+      <?php
+      $wp_version = '6.4.3';
+      $wp_db_version = 56657;
+follow_through:
+  - path: /wp-json/
+    status: 200
+    mime: application/json
+    body: |
+      {"name":"App","description":"","url":"/","namespaces":["wp/v2"]}
+  - path: /wp-json
+    status: 200
+    mime: application/json
+    body: |
+      {"name":"App","description":"","url":"/","namespaces":["wp/v2"]}
+  - path: /xmlrpc.php
+    status: 405
+    mime: text/plain
+    body: |
+      XML-RPC disabled

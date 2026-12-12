@@ -1,0 +1,13 @@
+.git
+.gitignore
+data
+lab/data
+lab/data-enforce
+*.md
+LICENSE
+/attack-barrier
+**/*_test.go
+**/.gitkeep
+web/node_modules
+web/.next
+web/out

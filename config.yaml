@@ -1,0 +1,44 @@
+# Attack Barrier operator config. Keep mode 0600.
+# Public listener is the reverse proxy only. Admin must stay on loopback.
+
+listen:
+  public: ":8080"
+  admin: "127.0.0.1:8081"
+
+data_dir: ./data
+sites_file: sites.yaml
+sinklets_dir: ./sinklets
+
+# sqlite is the default. For production, set driver postgres and a DSN.
+# ATTACK_BARRIER_DATABASE_URL overrides database.url.
+# Copy an existing SQLite file with: ./attack-barrier -config config.yaml -migrate-to-postgres
+database:
+  driver: sqlite
+  url: ""
+
+identity:
+  cookie_name: sid
+  cookie_ttl: 87600h
+
+trip:
+  # Flip out of pass-through after N distinct sinklet types (Phase 2).
+  threshold: 2
+
+mode:
+  # observe = log trips only, keep pass-through. enforce = apply after_trip.
+  policy: observe
+  default: pass-through
+  # after_trip: pass-through | labyrinth | block | honeypot | attack
+  # honeypot = decoy-origin (local packs only). attack = isolate (opt-in).
+  after_trip: labyrinth
+  isolate_origin: ""
+  signatures_file: signatures/deny.yaml
+
+# Isolate/attack mode stays off until explicitly acknowledged.
+attack_mode_acknowledged: false
+
+llm:
+  enabled: false
+  base_url: ""
+  model: ""
+  # API key is read from ATTACK_BARRIER_LLM_API_KEY. Never on the hot path.

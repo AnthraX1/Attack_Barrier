@@ -1,0 +1,10 @@
+# Offline-friendly runtime image: copy a host-built static binary.
+# Used by compose.local.yaml when golang images cannot be pulled.
+FROM alpine:latest
+WORKDIR /app
+COPY lab/bin/attack-barrier /app/attack-barrier
+COPY sinklets /app/sinklets
+COPY signatures /app/signatures
+EXPOSE 8080
+ENTRYPOINT ["/app/attack-barrier"]
+CMD ["-config", "/app/config.yaml"]

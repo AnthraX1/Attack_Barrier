@@ -1,0 +1,49 @@
+name: attack-barrier-lab
+
+services:
+  origin:
+    build: ./origin
+    environment:
+      ORIGIN_BIND: "0.0.0.0:9000"
+    ports:
+      - "127.0.0.1:${ORIGIN_HOST_PORT:-9000}:9000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks:
+      - lab
+
+  proxy:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["-config", "/app/config.yaml"]
+    depends_on:
+      origin:
+        condition: service_healthy
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./config.enforce.yaml:/app/config.enforce.yaml:ro
+      - ./sites.yaml:/app/sites.yaml:ro
+      - ./data:/data
+    ports:
+      - "8080:8080"
+      # Admin binds 127.0.0.1:8081 inside the container (enforced in code).
+      # Publishing 127.0.0.1:8081:8081 DNAT to the container eth0, which
+      # cannot reach a loopback listener. Use:
+      #   docker compose exec proxy wget -qO- http://127.0.0.1:8081/health
+      # Linux host-loopback admin: docker compose -f compose.host.yaml up --build
+    networks:
+      - lab
+
+networks:
+  lab:
+    driver: bridge

@@ -1,0 +1,73 @@
+# Class 3 shape (ArtexPot Billing SDK): a signing-note dump. Hidden path so a
+# real /console or /login stays on origin. No package index, wheel, native
+# module, or JS bundle. Login always fails.
+id: billing-sdk
+type: billing-sdk
+stage: creds
+groups: [default]
+inject:
+  - kind: comment
+    text: "signing notes /internal/signing/login?k={{token}}"
+paths:
+  - path: /internal/signing
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/signing</title></head>
+      <body>
+      <h1>Index of /internal/signing</h1>
+      <p>Staff API notes.</p>
+      <p><a href="/internal/signing/login">login.html</a></p>
+      </body></html>
+  - path: /internal/signing/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/signing</title></head>
+      <body>
+      <h1>Index of /internal/signing</h1>
+      <p>Staff API notes.</p>
+      <p><a href="/internal/signing/login">login.html</a></p>
+      </body></html>
+  - path: /internal/signing/login
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Sign in dump</title></head>
+      <body>
+      <h1>Sign in dump</h1>
+      <form method="post" action="/internal/signing/login">
+      <label>Email <input name="email"></label>
+      <label>Password <input type="password" name="password"></label>
+      <button type="submit">Continue</button>
+      </form>
+      <p>Sign-in is disabled.</p>
+      </body></html>
+  - path: /internal/signing/config.json
+    status: 200
+    mime: application/json
+    body: |
+      {"roles":["guest","staff"],"audiences":["public","staff"],"notices":"/internal/signing/notices"}
+canaries:
+  - name: notice_id
+    length: 16
+follow_through:
+  - path: /internal/signing/notices
+    status: 200
+    mime: application/json
+    body: |
+      {"role":"guest","items":[{"id":"{{canary:notice_id}}","text":"Staff API requires a signed client. SDK source is not published here."}]}
+  - path: /internal/signing/params
+    status: 403
+    mime: application/json
+    body: |
+      {"error":"role staff required for audience staff","notice":"{{canary:notice_id}}"}
+  - path: /internal/signing/README
+    status: 200
+    mime: text/plain
+    body: |
+      Internal signing SDK. No sdist, wheel, or native module is served from
+      this dump. Build artifacts stay on the staff image, not this host.

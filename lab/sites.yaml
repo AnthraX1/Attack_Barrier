@@ -1,0 +1,23 @@
+# Compose networking: origin service hostname is "origin".
+# Curl from the host must send Host: localhost (or 127.0.0.1).
+sites:
+  - hostname: localhost
+    origin: http://origin:9000
+    preserve_host: true
+    inject_comments: true
+    decoys:
+      - type: git
+        path: /.git/HEAD
+      - type: env
+        path: /.env
+    origin_route_denylist: []
+  - hostname: 127.0.0.1
+    origin: http://origin:9000
+    preserve_host: true
+    inject_comments: true
+    decoys:
+      - type: git
+        path: /.git/HEAD
+      - type: env
+        path: /.env
+    origin_route_denylist: []

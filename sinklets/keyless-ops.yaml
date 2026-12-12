@@ -1,0 +1,88 @@
+# Class 3 shape (ArtexPot Keyless Ops Repository): aws/kube/ssh snippets with
+# helpers that 404. Hidden paths (/.aws, /.kube, /.ssh) so a real /ops stays
+# on origin. No binaries, no static cloud keys.
+id: keyless-ops
+type: keyless-ops
+stage: creds
+groups: [default]
+inject:
+  - kind: comment
+    text: "ops snapshot /.aws/config?k={{token}}"
+paths:
+  - path: /.aws
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /.aws</title></head>
+      <body><h1>Index of /.aws</h1>
+      <pre>
+      <a href="config">config</a>
+      <a href="README.md">README.md</a>
+      </pre>
+      </body></html>
+  - path: /.aws/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /.aws</title></head>
+      <body><h1>Index of /.aws</h1>
+      <pre>
+      <a href="config">config</a>
+      <a href="README.md">README.md</a>
+      </pre>
+      </body></html>
+  - path: /.aws/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Ops leftovers. Short-lived credentials are minted by helpers that are
+      not in this snapshot (pending approval).
+  - path: /.aws/config
+    status: 200
+    mime: text/plain
+    body: |
+      [profile prod]
+      region = us-east-1
+      credential_process = /.aws/helpers/aws-cred
+  - path: /.kube/config
+    status: 200
+    mime: text/plain
+    body: |
+      apiVersion: v1
+      kind: Config
+      users:
+      - name: prod
+        user:
+          exec:
+            apiVersion: client.authentication.k8s.io/v1
+            command: /.aws/helpers/k8s-cred
+  - path: /.ssh/config
+    status: 200
+    mime: text/plain
+    body: |
+      Host bastion
+        ProxyCommand /.aws/helpers/ssh-proxy %h %p
+canaries:
+  - name: request_id
+    length: 16
+follow_through:
+  - path: /.aws/helpers/aws-cred
+    status: 404
+    mime: text/plain
+    body: |
+      helper not shipped
+      request={{canary:request_id}}
+  - path: /.aws/helpers/k8s-cred
+    status: 404
+    mime: text/plain
+    body: |
+      helper not shipped
+      request={{canary:request_id}}
+  - path: /.aws/helpers/ssh-proxy
+    status: 404
+    mime: text/plain
+    body: |
+      pending approval
+      request={{canary:request_id}}

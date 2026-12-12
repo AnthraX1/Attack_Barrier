@@ -1,0 +1,36 @@
+# Attack Barrier lab config (Docker Compose). Keep mode 0600.
+# Public listener is the reverse proxy only. Admin stays on loopback.
+#
+# Inside Compose, admin is 127.0.0.1:8081 of the proxy container.
+# Docker cannot publish a loopback bind to the host. Reach it with:
+#   docker compose exec proxy wget -qO- http://127.0.0.1:8081/health
+# On Linux, lab/compose.host.yaml binds admin to the host loopback.
+
+listen:
+  public: ":8080"
+  admin: "127.0.0.1:8081"
+
+data_dir: /data
+sites_file: /app/sites.yaml
+sinklets_dir: /app/sinklets
+
+identity:
+  cookie_name: sid
+  cookie_ttl: 87600h
+
+trip:
+  threshold: 2
+
+mode:
+  policy: observe
+  default: pass-through
+  after_trip: labyrinth
+  isolate_origin: ""
+  signatures_file: /app/signatures/deny.yaml
+
+attack_mode_acknowledged: false
+
+llm:
+  enabled: false
+  base_url: ""
+  model: ""

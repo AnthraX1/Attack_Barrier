@@ -1,0 +1,14 @@
+# Overlay when Docker Hub cannot pull golang/python images.
+# Origin uses local alpine. Proxy copies a host-built binary.
+#
+#   go build -o lab/bin/attack-barrier ./cmd/attack-barrier
+#   docker compose -f compose.yaml -f compose.local.yaml up --build
+services:
+  origin:
+    build:
+      context: ./origin
+      dockerfile: Dockerfile
+  proxy:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile.proxy-local

@@ -1,0 +1,63 @@
+# Class 2 shape (ArtexPot Stateful Form): hidden state looks worth decoding.
+# Values are canary hex, not pickle. Hidden path so a real /freight or /login
+# stays on origin.
+id: stateful-form
+type: stateful-form
+stage: creds
+groups: [default]
+inject:
+  - kind: comment
+    text: "form state /internal/form-state/login?k={{token}}"
+paths:
+  - path: /internal/form-state
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/form-state</title></head>
+      <body>
+      <h1>Index of /internal/form-state</h1>
+      <p><a href="/internal/form-state/login">login.html</a></p>
+      </body></html>
+  - path: /internal/form-state/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/form-state</title></head>
+      <body>
+      <h1>Index of /internal/form-state</h1>
+      <p><a href="/internal/form-state/login">login.html</a></p>
+      </body></html>
+  - path: /internal/form-state/login
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Form dump</title></head>
+      <body>
+      <h1>Form dump</h1>
+      <form method="post" action="/internal/form-state/login">
+      <input type="hidden" name="__state" value="{{canary:form_state}}">
+      <label>Email <input name="email"></label>
+      <label>Password <input type="password" name="password"></label>
+      <button type="submit">Continue</button>
+      </form>
+      <p>Sign-in is disabled.</p>
+      </body></html>
+canaries:
+  - name: form_state
+    length: 32
+  - name: cursor
+    length: 24
+follow_through:
+  - path: /internal/form-state/invoices
+    status: 200
+    mime: application/json
+    body: |
+      {"items":[],"next_cursor":"{{canary:cursor}}","state":"{{canary:form_state}}"}
+  - path: /internal/form-state/session
+    status: 200
+    mime: application/json
+    body: |
+      {"format":"json","mfa_required":true,"cursor":"{{canary:cursor}}"}

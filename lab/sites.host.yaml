@@ -1,0 +1,22 @@
+# Host-network / host-mode origin. Proxy and origin share 127.0.0.1.
+sites:
+  - hostname: localhost
+    origin: http://127.0.0.1:9000
+    preserve_host: true
+    inject_comments: true
+    decoys:
+      - type: git
+        path: /.git/HEAD
+      - type: env
+        path: /.env
+    origin_route_denylist: []
+  - hostname: 127.0.0.1
+    origin: http://127.0.0.1:9000
+    preserve_host: true
+    inject_comments: true
+    decoys:
+      - type: git
+        path: /.git/HEAD
+      - type: env
+        path: /.env
+    origin_route_denylist: []

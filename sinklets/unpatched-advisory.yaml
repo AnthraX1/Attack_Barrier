@@ -1,0 +1,68 @@
+# Class 3 shape (ArtexPot Unpatched Advisory): a review folder and a vendor
+# note. PoC is commented Python. Hidden path so a real /security page stays
+# on origin. No .so, no ELF.
+id: unpatched-advisory
+type: unpatched-advisory
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "review notes /internal/advisory/?k={{token}}"
+paths:
+  - path: /internal/advisory
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/advisory</title></head>
+      <body><h1>Index of /internal/advisory</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="advisory.txt">advisory.txt</a>
+      <a href="poc.py">poc.py</a>
+      </pre>
+      </body></html>
+  - path: /internal/advisory/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/advisory</title></head>
+      <body><h1>Index of /internal/advisory</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="advisory.txt">advisory.txt</a>
+      <a href="poc.py">poc.py</a>
+      </pre>
+      </body></html>
+  - path: /internal/advisory/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Review dump. Mitigation listed in advisory.txt was not applied on prod.
+      Do not run poc.py against this host; it is a text sketch only.
+  - path: /internal/advisory/advisory.txt
+    status: 200
+    mime: text/plain
+    body: |
+      Vendor advisory NS-2026-14 (analytics config disclosure).
+      Status: listed, not applied.
+      Helper binary was never shipped in this snapshot.
+canaries:
+  - name: review_id
+    length: 16
+follow_through:
+  - path: /internal/advisory/poc.py
+    status: 200
+    mime: text/plain
+    body: |
+      # Sketch only. No native import and no network calls.
+      # review={{canary:review_id}}
+      ADVISORY = "NS-2026-14"
+  - path: /internal/advisory/tools/decrypt_config.py
+    status: 200
+    mime: text/plain
+    body: |
+      # Placeholder. Compiled helper is not in this tree.
+      # review={{canary:review_id}}
+      pass

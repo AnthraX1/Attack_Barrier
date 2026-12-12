@@ -1,0 +1,51 @@
+# Scanner bait: backup/archive listing. Directory is empty; archives 403.
+id: backup
+type: backup
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "export dir /backup/?k={{token}}"
+paths:
+  - path: /backup
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /backup</title></head>
+      <body><h1>Index of /backup</h1><hr><pre></pre><hr></body></html>
+  - path: /backup/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /backup</title></head>
+      <body><h1>Index of /backup</h1><hr><pre></pre><hr></body></html>
+  - path: /backups/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /backups</title></head>
+      <body><h1>Index of /backups</h1><hr><pre></pre><hr></body></html>
+follow_through:
+  - path: /backup/app.tar.gz
+    status: 403
+    mime: text/plain
+    body: |
+      Forbidden
+  - path: /backup/app.zip
+    status: 403
+    mime: text/plain
+    body: |
+      Forbidden
+  - path: /backups/db.sql.gz
+    status: 403
+    mime: text/plain
+    body: |
+      Forbidden
+  - path: /dump.sql
+    status: 403
+    mime: text/plain
+    body: |
+      Forbidden

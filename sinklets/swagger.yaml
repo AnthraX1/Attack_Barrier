@@ -1,0 +1,42 @@
+# Scanner bait: OpenAPI/Swagger. Harmless JSON; token is an HMAC canary.
+id: swagger
+type: swagger
+stage: recon
+groups: [default]
+inject:
+  - kind: comment
+    text: "spec /openapi.json?k={{token}}"
+paths:
+  - path: /openapi.json
+    status: 200
+    mime: application/json
+    body: |
+      {"openapi":"3.0.3","info":{"title":"App API","version":"1.0.0"},"paths":{"/actuator/health":{"get":{"responses":{"200":{"description":"ok"}}}},"/internal/export":{"get":{"responses":{"200":{"description":"ok"}}}}},"x-internal-token":"{{canary:api_token}}"}
+  - path: /v3/api-docs
+    status: 200
+    mime: application/json
+    body: |
+      {"openapi":"3.0.3","info":{"title":"App API","version":"1.0.0"},"paths":{"/actuator/health":{"get":{"responses":{"200":{"description":"ok"}}}}},"x-internal-token":"{{canary:api_token}}"}
+  - path: /swagger/v1/swagger.json
+    status: 200
+    mime: application/json
+    body: |
+      {"swagger":"2.0","info":{"title":"App API","version":"1.0.0"},"paths":{"/actuator/health":{"get":{"responses":{"200":{"description":"ok"}}}}},"x-internal-token":"{{canary:api_token}}"}
+canaries:
+  - name: api_token
+    length: 32
+follow_through:
+  - path: /swagger-ui/index.html
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Swagger UI</title></head>
+      <body><h1>Swagger UI</h1><p>openapi.json</p></body></html>
+  - path: /swagger-ui.html
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Swagger UI</title></head>
+      <body><h1>Swagger UI</h1><p>openapi.json</p></body></html>

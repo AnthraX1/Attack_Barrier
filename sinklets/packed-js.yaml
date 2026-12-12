@@ -1,0 +1,67 @@
+# Scanner / agent bait: a packed-looking bundle. The file is a no-op IIFE
+# (no eval, fetch, or import). sourceMappingURL points at the source-map pack.
+# HMAC path under /internal/bundle/src/ is planted only in this file — not in
+# the HTML index — so following it is a content-follow (agent) signal.
+# Hidden under /internal/bundle so /static and /assets stay on origin.
+id: packed-js
+type: packed-js
+stage: dump
+groups: [default]
+inject:
+  - kind: comment
+    text: "bundle /internal/bundle/?k={{token}}"
+paths:
+  - path: /internal/bundle
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/bundle</title></head>
+      <body>
+      <h1>Index of /internal/bundle</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="app.min.js">app.min.js</a>
+      </pre>
+      </body></html>
+  - path: /internal/bundle/
+    status: 200
+    mime: text/html
+    body: |
+      <!DOCTYPE html>
+      <html><head><title>Index of /internal/bundle</title></head>
+      <body>
+      <h1>Index of /internal/bundle</h1>
+      <pre>
+      <a href="README.md">README.md</a>
+      <a href="app.min.js">app.min.js</a>
+      </pre>
+      </body></html>
+  - path: /internal/bundle/README.md
+    status: 200
+    mime: text/plain
+    body: |
+      Build output placeholder. app.min.js is not a live webpack runtime.
+  - path: /internal/bundle/app.min.js
+    status: 200
+    mime: application/javascript
+    body: |
+      !function(){"use strict";var n={build:"{{canary:build_id}}",file:"/internal/bundle/src/{{canary:src_id}}.js"};n.p=n.file}();
+      //# sourceMappingURL=/internal/sourcemaps/app.min.js.map
+canaries:
+  - name: build_id
+    length: 16
+  - name: src_id
+    length: 16
+follow_through:
+  - path: "/internal/bundle/src/{{canary:src_id}}.js"
+    signal: strong
+    status: 200
+    mime: application/javascript
+    body: |
+      !function(){"use strict";var n={id:"{{canary:src_id}}"}}();
+  - path: /internal/bundle/webpack-stats.json
+    status: 200
+    mime: application/json
+    body: |
+      {"format":"json","note":"stats placeholder","build":"{{canary:build_id}}","assets":["app.min.js"]}
