@@ -1,4 +1,4 @@
-# Attack Barrier local lab
+# Lab
 
 Operator-side protection only. This lab is a demo origin plus the reverse proxy.
 It is not a phishing kit, not malware, and not an exploit or scanner harness.
@@ -54,6 +54,8 @@ curl -sS -H 'Host: localhost' http://127.0.0.1:8080/login
 # Decoy answered locally (not the origin body ORIGIN-GIT-HEAD-SHOULD-NOT-APPEAR)
 curl -sS -H 'Host: localhost' http://127.0.0.1:8080/.git/HEAD
 curl -sS http://127.0.0.1:9000/.git/HEAD
+curl -sS -H 'Host: localhost' 'http://127.0.0.1:8080/internal/preview?url='
+curl -sS -H 'Host: localhost' -X POST http://127.0.0.1:8080/internal/fetch -d 'url='
 
 # Direct origin (bypass proxy)
 curl -sS http://127.0.0.1:9000/health

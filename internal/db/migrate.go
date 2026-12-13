@@ -32,6 +32,7 @@ var migrateTables = []struct {
 	{"groups", []string{"id", "token", "stage", "mode", "trip_reason", "created_at", "updated_at"}, nil},
 	{"decoy_assignments", []string{"id", "client_id", "decoy_type", "decoy_id", "path", "created_at"}, []string{"client_id"}},
 	{"canaries", []string{"value", "client_id", "decoy_type", "name", "created_at"}, []string{"client_id"}},
+	{"suppressed_plants", []string{"client_id", "kind", "decoy_type", "name", "created_at"}, nil},
 	{"trips", []string{"id", "client_id", "group_id", "decoy_type", "ip", "path", "hostname", "method", "url", "http_log", "body_truncated", "created_at"}, []string{"client_id", "group_id"}},
 	{"stages", []string{"id", "group_id", "stage", "reason", "created_at"}, []string{"group_id"}},
 	{"settings", []string{"key", "value", "updated_at"}, nil},

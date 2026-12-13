@@ -101,7 +101,7 @@ func OpenWith(opt Options) (*Store, error) {
 		_ = sqldb.Close()
 		return nil, err
 	}
-	if err := s.setMeta("schema_version", "6"); err != nil {
+	if err := s.setMeta("schema_version", "9"); err != nil {
 		_ = sqldb.Close()
 		return nil, err
 	}
@@ -141,7 +141,10 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return nil
+	if err := s.migrateAWSCanaryFromSettings(); err != nil {
+		return err
+	}
+	return s.migrateAWSCanaryIntoCanaries()
 }
 
 func (s *Store) ensureColumn(table, name, decl string) error {
@@ -181,6 +184,21 @@ func (s *Store) columnExists(table, name string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
+}
+
+func (s *Store) tableExists(name string) (bool, error) {
+	if s == nil {
+		return false, nil
+	}
+	if s.driver == DriverPostgres {
+		var n int
+		err := s.QueryRow(`SELECT COUNT(*) FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = ?`, name).Scan(&n)
+		return n > 0, err
+	}
+	var n int
+	err := s.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n)
+	return n > 0, err
 }
 
 func (s *Store) Close() error {

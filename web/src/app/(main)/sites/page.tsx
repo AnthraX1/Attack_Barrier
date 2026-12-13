@@ -35,19 +35,36 @@ function emptySite(defaults?: Settings): Site {
   };
 }
 
-function decoysText(decoys: SiteDecoy[]): string {
-  return decoys.map((d) => (d.type ? `${d.path} ${d.type}` : d.path)).join("\n");
+function packById(packs: Sinklet[], id: string) {
+  return packs.find((p) => p.id === id);
 }
 
-function parseDecoys(text: string): SiteDecoy[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [path, type] = line.split(/\s+/, 2);
-      return { path, type: type || "decoy" };
-    });
+function sinkletPathRows(draft: Site, packs: Sinklet[]): { id: string; type: string; path: string }[] {
+  return (draft.sinklet_ids ?? []).flatMap((id) => {
+    const p = packById(packs, id);
+    if (!p) return [];
+    const typed = (draft.decoys ?? []).find((d) => d.type === p.type)?.path;
+    const path = draft.sinklet_paths?.[id] || typed || p.primary_path || "";
+    return [{ id, type: p.type, path }];
+  });
+}
+
+function extraDecoys(draft: Site, packs: Sinklet[]): SiteDecoy[] {
+  const packTypes = new Set(
+    (draft.sinklet_ids ?? []).map((id) => packById(packs, id)?.type).filter((t): t is string => Boolean(t)),
+  );
+  return (draft.decoys ?? []).filter((d) => d.type && !packTypes.has(d.type));
+}
+
+function collectDecoys(draft: Site, packs: Sinklet[]): SiteDecoy[] {
+  const rows: SiteDecoy[] = sinkletPathRows(draft, packs).map((r) => ({ type: r.type, path: r.path }));
+  const seen = new Set(rows.map((d) => d.type));
+  for (const d of extraDecoys(draft, packs)) {
+    if (!d.type || seen.has(d.type)) continue;
+    seen.add(d.type);
+    rows.push(d);
+  }
+  return rows.filter((d) => d.path);
 }
 
 function parseLines(text: string): string[] {
@@ -85,9 +102,15 @@ export default function SitesPage() {
     if (!draft) return;
     setSaving(true);
     try {
+      const decoys = collectDecoys(draft, packs);
+      const sinklet_paths: Record<string, string> = {};
+      for (const row of sinkletPathRows(draft, packs)) {
+        if (row.path) sinklet_paths[row.id] = row.path;
+      }
       const body = {
         ...draft,
-        decoys: draft.decoys,
+        decoys,
+        sinklet_paths,
         sinklet_ids: draft.sinklet_ids,
         origin_route_denylist: draft.origin_route_denylist,
       };
@@ -272,11 +295,101 @@ export default function SitesPage() {
                   })}
                 </div>
               </Field>
-              <Field label="Decoys (path [type] per line)">
-                <Textarea
-                  value={decoysText(draft.decoys)}
-                  onChange={(e) => setDraft({ ...draft, decoys: parseDecoys(e.target.value) })}
-                />
+              <Field label="Decoy paths">
+                <p className="text-[11px] text-muted-foreground">
+                  One path per enabled sinklet on this hostname. Saving remaps the pack and client assignments.
+                </p>
+                <div className="space-y-2 rounded-lg border p-2">
+                  {sinkletPathRows(draft, packs).map((row) => (
+                    <div key={row.id} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-2">
+                      <span className="truncate font-mono text-[11px] text-muted-foreground">{row.id}</span>
+                      <Input
+                        value={row.path}
+                        onChange={(e) => {
+                          const path = e.target.value;
+                          setDraft({
+                            ...draft,
+                            sinklet_paths: { ...(draft.sinklet_paths ?? {}), [row.id]: path },
+                            decoys: [
+                              ...extraDecoys(draft, packs),
+                              ...sinkletPathRows(draft, packs).map((r) =>
+                                r.id === row.id ? { type: r.type, path } : { type: r.type, path: r.path },
+                              ),
+                            ],
+                          });
+                        }}
+                        className="font-mono"
+                      />
+                    </div>
+                  ))}
+                  {extraDecoys(draft, packs).map((d, i) => (
+                    <div key={`extra-${d.type}-${i}`} className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-2">
+                      <Input
+                        value={d.type}
+                        onChange={(e) => {
+                          const extra = extraDecoys(draft, packs).map((x, j) =>
+                            j === i ? { ...x, type: e.target.value } : x,
+                          );
+                          setDraft({
+                            ...draft,
+                            decoys: [
+                              ...sinkletPathRows(draft, packs).map((r) => ({ type: r.type, path: r.path })),
+                              ...extra,
+                            ],
+                          });
+                        }}
+                        className="font-mono"
+                      />
+                      <Input
+                        value={d.path}
+                        onChange={(e) => {
+                          const extra = extraDecoys(draft, packs).map((x, j) =>
+                            j === i ? { ...x, path: e.target.value } : x,
+                          );
+                          setDraft({
+                            ...draft,
+                            decoys: [
+                              ...sinkletPathRows(draft, packs).map((r) => ({ type: r.type, path: r.path })),
+                              ...extra,
+                            ],
+                          });
+                        }}
+                        className="font-mono"
+                      />
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            decoys: [
+                              ...sinkletPathRows(draft, packs).map((r) => ({ type: r.type, path: r.path })),
+                              ...extraDecoys(draft, packs).filter((_, j) => j !== i),
+                            ],
+                          })
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        decoys: [
+                          ...sinkletPathRows(draft, packs).map((r) => ({ type: r.type, path: r.path })),
+                          ...extraDecoys(draft, packs),
+                          { type: "decoy", path: "/" },
+                        ],
+                      })
+                    }
+                  >
+                    Add extra path
+                  </Button>
+                </div>
               </Field>
               <Field label="Origin route denylist (one path per line)">
                 <Textarea

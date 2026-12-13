@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import type { Canary, Client, Decoy, Group, Metrics, Settings, Sinklet, Site, Status, Trip } from "@/lib/types";
+import type { Canary, Client, Decoy, Group, Metrics, Settings, Sinklet, Site, SSRFCanary, Status, Trip } from "@/lib/types";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -19,7 +19,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error("unauthorized");
   }
   if (!res.ok) {
-    throw new Error(`${res.status} ${res.statusText}`);
+    const text = await res.text().catch(() => "");
+    throw new Error(text.trim() || `${res.status} ${res.statusText}`);
   }
   return (await res.json()) as T;
 }
@@ -64,8 +65,44 @@ export const api = {
   decoys() {
     return request<{ ok: boolean; decoys: Decoy[] }>("/api/decoys");
   },
+  createDecoy(body: { client_id: string; decoy_type: string; path?: string }) {
+    return request<{ ok: boolean; decoy: Decoy }>("/api/decoys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  saveDecoy(id: string, body: { decoy_type?: string; path?: string }) {
+    return request<{ ok: boolean; decoy: Decoy }>(`/api/decoys/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+  deleteDecoy(id: string) {
+    return request<{ ok: boolean }>(`/api/decoys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
   canaries() {
     return request<{ ok: boolean; canaries: Canary[] }>("/api/canaries");
+  },
+  saveCanary(body: { value: string; previous_value?: string; client_id: string; decoy_type?: string; name: string }) {
+    return request<{ ok: boolean; canary: Canary }>("/api/canaries", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+  deleteCanary(value: string) {
+    return request<{ ok: boolean }>("/api/canaries", {
+      method: "DELETE",
+      body: JSON.stringify({ value }),
+    });
+  },
+  ssrfCanary() {
+    return request<{ ok: boolean; ssrf_canary: SSRFCanary }>("/api/ssrf-canary");
+  },
+  saveSSRFCanary(body: SSRFCanary) {
+    return request<{ ok: boolean; ssrf_canary: SSRFCanary }>("/api/ssrf-canary", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   },
   sinklets() {
     return request<{ ok: boolean; sinklets: Sinklet[] }>("/api/sinklets");

@@ -56,9 +56,14 @@ type InjectRule struct {
 type PathRule struct {
 	Path   string `yaml:"path"`
 	Prefix string `yaml:"prefix"`
+	// Method, if set, matches only that HTTP method (POST, GET, …).
+	// Empty matches any method.
+	Method string `yaml:"method"`
 	Status int    `yaml:"status"`
 	MIME   string `yaml:"mime"`
 	Body   string `yaml:"body"`
+	// Generator selects a Go-rendered body (e.g. ssrf-fetch).
+	Generator string `yaml:"generator"`
 	// Signal "strong" trips immediately when this path is requested.
 	// Use for HMAC-unique URLs planted only inside JS or source maps.
 	Signal string `yaml:"signal"`
@@ -67,6 +72,7 @@ type PathRule struct {
 type CanarySpec struct {
 	Name   string `yaml:"name"`
 	Length int    `yaml:"length"`
+	Kind   string `yaml:"kind"`
 }
 
 type Rendered struct {
@@ -97,7 +103,7 @@ func (p *Pack) Match(req *http.Request) bool {
 	if p == nil || req == nil || req.URL == nil {
 		return false
 	}
-	_, ok := p.Lookup(req.URL.Path)
+	_, ok := p.LookupSeedMethod(req.URL.Path, req.Method, nil)
 	return ok
 }
 
@@ -105,11 +111,11 @@ func (p *Pack) MutateRequest(req *http.Request) (*http.Request, *http.Response, 
 	if req == nil {
 		return req, nil, nil
 	}
-	rule, ok := p.Lookup(req.URL.Path)
+	rule, ok := p.LookupSeedMethod(req.URL.Path, req.Method, nil)
 	if !ok {
 		return req, nil, nil
 	}
-	out := p.Render(rule, nil, "")
+	out := p.RenderReq(rule, nil, "", req)
 	return req, renderHTTP(req, out), nil
 }
 
@@ -122,22 +128,29 @@ func (p *Pack) Lookup(path string) (PathRule, bool) {
 }
 
 func (p *Pack) LookupSeed(path string, seed []byte) (PathRule, bool) {
+	return p.LookupSeedMethod(path, http.MethodGet, seed)
+}
+
+func (p *Pack) LookupSeedMethod(path, method string, seed []byte) (PathRule, bool) {
 	if p == nil {
 		return PathRule{}, false
 	}
 	path = normalizePath(path)
-	if rule, ok := p.exact[path]; ok {
+	if rule, ok := p.exact[path]; ok && methodOK(rule, method) {
 		return rule, true
 	}
 	if len(seed) > 0 {
 		for _, rule := range p.templates {
 			live := normalizePath(expand(rule.Path, p, seed, ""))
-			if live != "" && live == path {
+			if live != "" && live == path && methodOK(rule, method) {
 				return rule, true
 			}
 		}
 	}
 	for _, rule := range p.prefix {
+		if !methodOK(rule, method) {
+			continue
+		}
 		pref := normalizePath(rule.Prefix)
 		if path == pref || strings.HasPrefix(path, strings.TrimSuffix(pref, "/")+"/") || strings.HasPrefix(path, pref) {
 			return rule, true
@@ -146,7 +159,23 @@ func (p *Pack) LookupSeed(path string, seed []byte) (PathRule, bool) {
 	return PathRule{}, false
 }
 
+func methodOK(rule PathRule, method string) bool {
+	want := strings.ToUpper(strings.TrimSpace(rule.Method))
+	if want == "" {
+		return true
+	}
+	got := strings.ToUpper(strings.TrimSpace(method))
+	if got == "" {
+		got = http.MethodGet
+	}
+	return got == want
+}
+
 func (p *Pack) Render(rule PathRule, seed []byte, token string) Rendered {
+	return p.RenderReq(rule, seed, token, nil)
+}
+
+func (p *Pack) RenderReq(rule PathRule, seed []byte, token string, req *http.Request) Rendered {
 	status := rule.Status
 	if status == 0 {
 		status = http.StatusOK
@@ -156,13 +185,24 @@ func (p *Pack) Render(rule PathRule, seed []byte, token string) Rendered {
 		mime = "text/plain"
 	}
 	body := expand(rule.Body, p, seed, token)
+	signal := rule.Signal
+	switch strings.ToLower(strings.TrimSpace(rule.Generator)) {
+	case generatorIMDSCredentials:
+		body = renderIMDSCredentials(p, seed)
+	case generatorSSRFFetch:
+		var strong bool
+		body, strong = renderSSRFFetch(p, seed, req)
+		if strong && !strongSignal(signal) {
+			signal = "strong"
+		}
+	}
 	return Rendered{
 		Status: status,
 		MIME:   mime,
 		Body:   []byte(body),
 		Type:   p.Type,
 		PackID: p.ID,
-		Signal: rule.Signal,
+		Signal: signal,
 	}
 }
 

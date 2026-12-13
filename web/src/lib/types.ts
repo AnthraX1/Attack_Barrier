@@ -103,6 +103,13 @@ export interface Canary {
   created_at: number;
 }
 
+export interface SSRFCanary {
+  role: string;
+  access_key_id: string;
+  secret_access_key: string;
+  session_token: string;
+}
+
 export interface Sinklet {
   id: string;
   type: string;
@@ -127,6 +134,7 @@ export interface Site {
   sinklet_groups?: string[];
   origin_route_denylist: string[];
   decoys: SiteDecoy[];
+  sinklet_paths?: Record<string, string>;
   policy: string;
   default_mode: string;
   after_trip: string;

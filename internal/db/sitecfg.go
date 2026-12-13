@@ -125,7 +125,11 @@ func (s *Store) DeleteSiteConfig(hostname string) error {
 	if s == nil {
 		return nil
 	}
-	_, err := s.Exec(`DELETE FROM sites WHERE hostname=?`, strings.ToLower(strings.TrimSpace(hostname)))
+	host := strings.ToLower(strings.TrimSpace(hostname))
+	if err := s.DeletePathRewrites(host); err != nil {
+		return err
+	}
+	_, err := s.Exec(`DELETE FROM sites WHERE hostname=?`, host)
 	return err
 }
 

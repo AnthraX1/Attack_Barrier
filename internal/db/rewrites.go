@@ -39,6 +39,31 @@ func (s *Store) ListPathRewrites(hostname string) ([]PathRewrite, error) {
 	return out, rows.Err()
 }
 
+func (s *Store) DeletePathRewrites(hostname string) error {
+	if s == nil {
+		return nil
+	}
+	_, err := s.Exec(`DELETE FROM path_rewrites WHERE hostname=?`, strings.ToLower(strings.TrimSpace(hostname)))
+	return err
+}
+
+func (s *Store) DeletePackRewrite(hostname, packID string, froms ...string) error {
+	if s == nil || hostname == "" || packID == "" {
+		return nil
+	}
+	for _, from := range froms {
+		from = strings.TrimSpace(from)
+		if from == "" {
+			continue
+		}
+		if _, err := s.Exec(`DELETE FROM path_rewrites WHERE hostname=? AND pack_id=? AND from_prefix=?`,
+			hostname, packID, from); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) UpsertPathRewrite(r PathRewrite) error {
 	if s == nil {
 		return nil

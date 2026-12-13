@@ -309,6 +309,7 @@ func TestPackPathsNeverForwarded(t *testing.T) {
 		"/internal/src-snapshot/types.py",
 		"/internal/advisory/poc.py",
 		"/internal/signing/login",
+		"/internal/preview",
 	}
 	req0 := httptest.NewRequest(http.MethodGet, "http://app.example.local/", nil)
 	req0.Host = "app.example.local"
@@ -852,6 +853,211 @@ func TestContentFollowFromPackedJSAndSourceMap(t *testing.T) {
 	_, _ = hit2(origPath, ck2)
 	if !llm2.Tripped() {
 		t.Fatal("following hmac path from source map must trip immediately")
+	}
+}
+
+func TestSitePathRewriteServesSSRFPack(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("Not Found"))
+	}))
+	defer origin.Close()
+	site := testSite(origin.URL, nil)
+	store, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.UpsertPathRewrite(db.PathRewrite{
+		Hostname: site.Hostname, PackID: "ssrf", FromPrefix: "/internal/preview", ToPrefix: "/imds-bait",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := New("127.0.0.1:0", Options{
+		Sites: []*config.Site{site}, DB: store, CookieName: "sid",
+		Engine: testEngine(t), Tripwire: tripwire.New(2),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://app.example.local/imds-bait", nil)
+	req.Host = "app.example.local"
+	req.RemoteAddr = "198.51.100.41:1"
+	req.Header.Set("User-Agent", "site-path")
+	rr := httptest.NewRecorder()
+	p.ServeHTTP(rr, req)
+	body, _ := io.ReadAll(rr.Result().Body)
+	if rr.Result().StatusCode != 200 || !strings.Contains(string(body), `"service": "preview"`) {
+		t.Fatalf("rewritten preview %d %s", rr.Result().StatusCode, body)
+	}
+}
+
+func TestEditedCanaryServedInPack(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("Not Found"))
+	}))
+	defer origin.Close()
+	site := testSite(origin.URL, nil)
+	store, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	p, err := New("127.0.0.1:0", Options{
+		Sites: []*config.Site{site}, DB: store, CookieName: "sid",
+		Engine: testEngine(t), Tripwire: tripwire.New(2),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hit := func(path string, cookie *http.Cookie) (string, *http.Cookie) {
+		req := httptest.NewRequest(http.MethodGet, "http://app.example.local"+path, nil)
+		req.Host = "app.example.local"
+		req.RemoteAddr = "198.51.100.40:1"
+		req.Header.Set("User-Agent", "edit-canary")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rr := httptest.NewRecorder()
+		p.ServeHTTP(rr, req)
+		b, _ := io.ReadAll(rr.Result().Body)
+		ck := cookie
+		for _, c := range rr.Result().Cookies() {
+			if c.Name == "sid" {
+				ck = c
+			}
+		}
+		return string(b), ck
+	}
+
+	body, ck := hit("/.env", nil)
+	if !strings.Contains(body, "DB_PASSWORD=") {
+		t.Fatalf("env %s", body)
+	}
+	cl := mustClient(t, store, ck)
+	row, err := store.LookupCanaryOptional(strings.TrimPrefix(findLine(body, "DB_PASSWORD="), "DB_PASSWORD="))
+	if err != nil || row == nil {
+		t.Fatalf("hmac canary %+v %v body=%s", row, err, body)
+	}
+	if _, err := store.PutCanary(db.Canary{
+		Value: "custom-db-password-canary", ClientID: cl.ID, DecoyType: "env", Name: "db_password",
+	}, row.Value); err != nil {
+		t.Fatal(err)
+	}
+	edited, _ := hit("/.env", ck)
+	if !strings.Contains(edited, "custom-db-password-canary") {
+		t.Fatalf("edited canary missing: %s", edited)
+	}
+	if strings.Contains(edited, row.Value) {
+		t.Fatalf("hmac canary still served: %s", edited)
+	}
+}
+
+func findLine(body, prefix string) string {
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+func TestSSRFFetchServesOverlayCanary(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte("origin-home"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("Not Found"))
+	}))
+	defer origin.Close()
+	site := testSite(origin.URL, nil)
+	store, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.PutSSRFCanary(db.SSRFCanary{
+		Role:            "prod-worker",
+		AccessKeyID:     "AKIAIOSFODNN7EXAMPLE",
+		SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		SessionToken:    "FwoGZXIvYXdzEFwaDexampletokenvalue12",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := New("127.0.0.1:0", Options{
+		Sites: []*config.Site{site}, DB: store, CookieName: "sid",
+		Engine: testEngine(t), Tripwire: tripwire.New(2),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req0 := httptest.NewRequest(http.MethodGet, "http://app.example.local/", nil)
+	req0.Host = "app.example.local"
+	req0.RemoteAddr = "198.51.100.77:1"
+	req0.Header.Set("User-Agent", "ssrf-test")
+	rr0 := httptest.NewRecorder()
+	p.ServeHTTP(rr0, req0)
+	var cookie *http.Cookie
+	for _, c := range rr0.Result().Cookies() {
+		if c.Name == "sid" {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("missing identity cookie")
+	}
+
+	hit := func(method, path, body string, contentType string) (int, string) {
+		req := httptest.NewRequest(method, "http://app.example.local"+path, strings.NewReader(body))
+		req.Host = "app.example.local"
+		req.RemoteAddr = "198.51.100.77:1"
+		req.Header.Set("User-Agent", "ssrf-test")
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		p.ServeHTTP(rr, req)
+		b, _ := io.ReadAll(rr.Result().Body)
+		return rr.Result().StatusCode, string(b)
+	}
+
+	code, preview := hit(http.MethodGet, "/internal/preview", "", "")
+	if code != 200 || !strings.Contains(preview, `"service": "preview"`) {
+		t.Fatalf("preview %d %s", code, preview)
+	}
+	getFetch, getBody := hit(http.MethodGet, "/internal/fetch", "", "")
+	if getFetch != 404 || !strings.Contains(getBody, "Not Found") {
+		t.Fatalf("GET fetch must stay origin-vacant %d %s", getFetch, getBody)
+	}
+	_, creds := hit(http.MethodGet, "/internal/preview?url=/latest/meta-data/iam/security-credentials/", "", "")
+	if !strings.Contains(creds, "AKIAIOSFODNN7EXAMPLE") || !strings.Contains(creds, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY") {
+		t.Fatalf("dashboard creds missing: %s", creds)
+	}
+	_, postCreds := hit(http.MethodPost, "/internal/fetch", `{"url":"/latest/meta-data/iam/security-credentials/prod-worker"}`, "application/json")
+	if !strings.Contains(postCreds, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("post fetch overlay missing: %s", postCreds)
+	}
+
+	hit(http.MethodPost, "/login", "aws_access_key_id=AKIAIOSFODNN7EXAMPLE", "application/x-www-form-urlencoded")
+	trips, err := store.ListTrips(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var canaryTrip *db.Trip
+	for i := range trips {
+		if trips[i].DecoyType == "canary" {
+			canaryTrip = &trips[i]
+			break
+		}
+	}
+	if canaryTrip == nil || !strings.Contains(canaryTrip.HTTPLog, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("dashboard key reuse must trip, trips=%+v", trips)
 	}
 }
 

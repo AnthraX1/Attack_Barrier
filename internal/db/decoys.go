@@ -4,12 +4,16 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/AnthraX1/Attack_Barrier/internal/util"
 )
+
+var ErrDuplicateAssignment = errors.New("decoy type already assigned to this client")
 
 // DecoyDef is a config-side decoy (type + path). YAML packs are Phase 2.
 type DecoyDef struct {
@@ -44,12 +48,19 @@ func (s *Store) EnsureDecoys(client *Client, defs []DecoyDef, deny PathDenyFunc)
 	for _, a := range existing {
 		have[a.DecoyType] = a
 	}
+	blocked, err := s.suppressedSet(client.ID, SuppressDecoy)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().Unix()
 	for _, def := range defs {
 		if def.Type == "" {
 			continue
 		}
 		if _, ok := have[def.Type]; ok {
+			continue
+		}
+		if _, ok := blocked[suppressedKey(def.Type, "")]; ok {
 			continue
 		}
 		p := def.Path
@@ -92,6 +103,121 @@ func (s *Store) ListAssignments(clientID string) ([]DecoyAssignment, error) {
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) GetAssignment(id string) (*DecoyAssignment, error) {
+	a := &DecoyAssignment{}
+	err := s.QueryRow(`SELECT id, client_id, decoy_type, decoy_id, path, created_at
+		FROM decoy_assignments WHERE id=?`, id).
+		Scan(&a.ID, &a.ClientID, &a.DecoyType, &a.DecoyID, &a.Path, &a.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *Store) CreateAssignment(client *Client, decoyType, reqPath string) (*DecoyAssignment, error) {
+	if s == nil || client == nil || decoyType == "" {
+		return nil, fmt.Errorf("client and decoy type are required")
+	}
+	reqPath = normalizePlantPath(reqPath)
+	if reqPath == "" {
+		reqPath = GenerateDecoyPath(client.Seed, decoyType)
+	}
+	if err := s.UnsuppressPlant(client.ID, SuppressDecoy, decoyType, ""); err != nil {
+		return nil, err
+	}
+	now := time.Now().Unix()
+	a := DecoyAssignment{
+		ID:        util.NewID(),
+		ClientID:  client.ID,
+		DecoyType: decoyType,
+		DecoyID:   AssignmentID(client.Seed, decoyType),
+		Path:      reqPath,
+		CreatedAt: now,
+	}
+	_, err := s.Exec(`INSERT INTO decoy_assignments(id, client_id, decoy_type, decoy_id, path, created_at)
+		VALUES(?,?,?,?,?,?)`, a.ID, a.ClientID, a.DecoyType, a.DecoyID, a.Path, a.CreatedAt)
+	if err != nil {
+		return nil, wrapUniqueAssignment(err)
+	}
+	return &a, nil
+}
+
+func (s *Store) UpdateAssignment(id, decoyType, reqPath string) (*DecoyAssignment, error) {
+	cur, err := s.GetAssignment(id)
+	if err != nil {
+		return nil, err
+	}
+	if decoyType == "" {
+		decoyType = cur.DecoyType
+	}
+	reqPath = normalizePlantPath(reqPath)
+	if reqPath == "" {
+		reqPath = cur.Path
+	}
+	decoyID := cur.DecoyID
+	if decoyType != cur.DecoyType {
+		cl, cerr := s.GetClientByID(cur.ClientID)
+		if cerr == nil && cl != nil {
+			decoyID = AssignmentID(cl.Seed, decoyType)
+		}
+		if err := s.SuppressPlant(cur.ClientID, SuppressDecoy, cur.DecoyType, ""); err != nil {
+			return nil, err
+		}
+		if err := s.UnsuppressPlant(cur.ClientID, SuppressDecoy, decoyType, ""); err != nil {
+			return nil, err
+		}
+	}
+	_, err = s.Exec(`UPDATE decoy_assignments SET decoy_type=?, decoy_id=?, path=? WHERE id=?`,
+		decoyType, decoyID, reqPath, id)
+	if err != nil {
+		return nil, wrapUniqueAssignment(err)
+	}
+	return s.GetAssignment(id)
+}
+
+func (s *Store) DeleteAssignment(id string) error {
+	cur, err := s.GetAssignment(id)
+	if err != nil {
+		return err
+	}
+	if err := s.SuppressPlant(cur.ClientID, SuppressDecoy, cur.DecoyType, ""); err != nil {
+		return err
+	}
+	_, err = s.Exec(`DELETE FROM decoy_assignments WHERE id=?`, id)
+	return err
+}
+
+func wrapUniqueAssignment(err error) error {
+	if isUniqueConstraint(err) {
+		return ErrDuplicateAssignment
+	}
+	return err
+}
+
+func isUniqueConstraint(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") ||
+		strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "unique_violation")
+}
+
+func normalizePlantPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if i := strings.IndexByte(p, '?'); i >= 0 {
+		p = p[:i]
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return p
 }
 
 func (s *Store) LookupDecoyPath(clientID, reqPath string) (*DecoyAssignment, error) {

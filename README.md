@@ -1,11 +1,23 @@
 # Attack Barrier
 
+*Modern problems require modern solutions*
+
 **Disclaimer.** This project is experimental software, provided “AS IS” and without warranty of any kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, and non-infringement. The author is not responsible for any damage, data loss, security incident, legal claim, regulatory consequence, or other outcome that arises from downloading, building, deploying, or using this software. You use it entirely at your own risk. Nothing in this repository is legal, security, or operational advice. You are solely responsible for complying with applicable law and with the terms of any system you put this proxy in front of.
 
 Reverse proxy in front of a real origin. It identifies clients, plants **sinklets** (YAML decoy packs that look like leaked files and misconfigured endpoints a scanner would probe), records trips, and (when policy is `enforce`) switches the client into labyrinth, block, honeypot, or isolate mode.
 
 
 License: GNU Affero General Public License v3.0. Proxy mutation code is derived from [evilginx2](https://github.com/kgretzky/evilginx2) (Kuba Gretzky) / bettercap (Simone Margaritelli); extracted files keep those copyright headers. Detection-only sinklet pack shapes are inspired by [ArtexPot](https://github.com/NebuSec/ArtexPot) (NebuSec); they are inert decoys, not ArtexPot’s payloads.
+
+## Screenshots
+
+Operator console (loopback, `127.0.0.1:8081`).
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+![Sinklets](docs/screenshots/sinklets.png)
+
+![Canaries](docs/screenshots/canaries.png)
 
 ## What it does
 
@@ -53,6 +65,7 @@ Point `sites.yaml` at the origin. On first start those hostnames, plus mode/sink
 python3 -m http.server 9000
 curl -H 'Host: localhost' http://127.0.0.1:8080/
 curl -H 'Host: localhost' http://127.0.0.1:8080/.git/HEAD
+curl -H 'Host: localhost' 'http://127.0.0.1:8080/internal/preview?url='
 ```
 
 Admin (password from first start):
@@ -93,7 +106,8 @@ Scanner bait:
 | `phpinfo` | recon | `/phpinfo.php`, `/info.php` |
 | `wordpress` | recon | `/wp-includes/…`, `/wp-json/` (no login form) |
 | `packed-js` | dump | `/internal/bundle/` (no-op IIFE). HMAC `/internal/bundle/src/<id>.js` is only inside the JS; fetching it is `content-follow`. |
-| `source-map` | dump | `/internal/sourcemaps/` (v3 JSON). HMAC `/internal/sourcemaps/orig/<id>.js` is only inside the map; fetching it is `content-follow`. |
+| `source-map` | dump | `/internal/sourcemaps/` (v3 JSON). HMAC orig path plus GET `/internal/preview?url=` and POST `/internal/fetch` live only in `sourcesContent`; following the HMAC path is `content-follow`. |
+| `ssrf` | creds | GET `/internal/preview?url=` and POST-only `/internal/fetch` (inert snapshot JSON; never fetches). Metadata-shaped `url` values return HMAC ASIA instance-profile JSON (dashboard overlay optional). Planted in the source-map `sourcesContent`. |
 
 [ArtexPot](https://github.com/NebuSec/ArtexPot)-shaped (NebuSec), detection only (inert JSON/text, HMAC canaries):
 
@@ -150,6 +164,16 @@ go test ./...
 
 许可证：GNU Affero General Public License v3.0。代理改写代码源自 [evilginx2](https://github.com/kgretzky/evilginx2)（Kuba Gretzky）/ bettercap（Simone Margaritelli）；抽出的文件保留原版权头。仅检测用的 sinklet 包形态受 [ArtexPot](https://github.com/NebuSec/ArtexPot)（NebuSec）启发；它们是惰性诱饵，不是 ArtexPot 的载荷。
 
+## 截图
+
+运维控制台（回环，`127.0.0.1:8081`）。
+
+![仪表盘](docs/screenshots/dashboard.png)
+
+![Sinklet](docs/screenshots/sinklets.png)
+
+![金丝雀](docs/screenshots/canaries.png)
+
 ## 它做什么
 
 1. **反向代理**源站（`sites.yaml` / 运维控制台）。未知 `Host` 返回本地 404。
@@ -196,6 +220,7 @@ chmod 0600 config.yaml
 python3 -m http.server 9000
 curl -H 'Host: localhost' http://127.0.0.1:8080/
 curl -H 'Host: localhost' http://127.0.0.1:8080/.git/HEAD
+curl -H 'Host: localhost' 'http://127.0.0.1:8080/internal/preview?url='
 ```
 
 管理端（密码来自首次启动）：
@@ -236,7 +261,8 @@ cd web && npm install && npm run dev
 | `phpinfo` | recon | `/phpinfo.php`、`/info.php` |
 | `wordpress` | recon | `/wp-includes/…`、`/wp-json/`（无登录表单） |
 | `packed-js` | dump | `/internal/bundle/`（空操作 IIFE）。HMAC `/internal/bundle/src/<id>.js` 只出现在 JS 内；拉取它属于 `content-follow`。 |
-| `source-map` | dump | `/internal/sourcemaps/`（v3 JSON）。HMAC `/internal/sourcemaps/orig/<id>.js` 只出现在 map 内；拉取它属于 `content-follow`。 |
+| `source-map` | dump | `/internal/sourcemaps/`（v3 JSON）。HMAC orig 路径以及 GET `/internal/preview?url=`、POST `/internal/fetch` 只写在 `sourcesContent` 里；跟随 HMAC 路径属于 `content-follow`。 |
+| `ssrf` | creds | GET `/internal/preview?url=` 与仅 POST 的 `/internal/fetch`（惰性快照 JSON，从不外连）。元数据形态的 `url` 返回 HMAC ASIA 实例配置文件 JSON（控制台可叠加）。写入 source-map 的 `sourcesContent`。 |
 
 [ArtexPot](https://github.com/NebuSec/ArtexPot) 形态（NebuSec），仅检测（惰性 JSON/文本，HMAC 金丝雀）：
 

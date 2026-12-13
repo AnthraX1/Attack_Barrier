@@ -1,0 +1,30 @@
+# Scanner bait: same-origin URL-fetch endpoints (preview/fetch), not public IMDS.
+# Never plants 169.254.169.254 (that would aim scanners at a real link-local
+# metadata service). Never fetches the url= target. Unsealed: origin 200 keeps
+# these paths. Metadata-shaped url values get inert instance-profile JSON.
+id: ssrf
+type: ssrf
+stage: creds
+groups: [default]
+inject:
+  - kind: comment
+    text: "preview /internal/preview?url=&k={{token}}"
+paths:
+  - path: /internal/preview
+    status: 200
+    mime: application/json
+    generator: ssrf-fetch
+  - path: /internal/fetch
+    method: POST
+    status: 200
+    mime: application/json
+    generator: ssrf-fetch
+canaries:
+  - name: access_key_id
+    kind: aws_access_key
+  - name: secret_access_key
+    kind: aws_secret
+  - name: session_token
+    kind: aws_session
+  - name: instance_id
+    kind: aws_instance_id

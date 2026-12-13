@@ -131,6 +131,10 @@ func (e *Engine) LookupRewritten(path string, groups, ids []string, allowAttack 
 }
 
 func (e *Engine) LookupRewrittenSeed(path string, groups, ids []string, allowAttack bool, rw RewriteSet, seed []byte) (*Pack, PathRule, bool) {
+	return e.LookupRewrittenMethod(path, http.MethodGet, groups, ids, allowAttack, rw, seed)
+}
+
+func (e *Engine) LookupRewrittenMethod(path, method string, groups, ids []string, allowAttack bool, rw RewriteSet, seed []byte) (*Pack, PathRule, bool) {
 	if e == nil {
 		return nil, PathRule{}, false
 	}
@@ -142,7 +146,7 @@ func (e *Engine) LookupRewrittenSeed(path string, groups, ids []string, allowAtt
 		if yamlPath == "" {
 			continue
 		}
-		if rule, ok := p.LookupSeed(yamlPath, seed); ok {
+		if rule, ok := p.LookupSeedMethod(yamlPath, method, seed); ok {
 			return p, rule, true
 		}
 	}
@@ -180,11 +184,29 @@ func (e *Engine) RenderSelected(path string, groups, ids []string, seed []byte, 
 }
 
 func (e *Engine) RenderRewritten(path string, groups, ids []string, seed []byte, token string, allowAttack bool, rw RewriteSet) (Rendered, bool) {
-	p, rule, ok := e.LookupRewrittenSeed(path, groups, ids, allowAttack, rw, seed)
+	return e.RenderRewrittenReq(path, http.MethodGet, groups, ids, seed, token, allowAttack, rw, nil)
+}
+
+func (e *Engine) RenderRequest(req *http.Request, groups []string, seed []byte, token string) (Rendered, bool) {
+	return e.RenderRequestSelected(req, groups, nil, seed, token, false, nil)
+}
+
+func (e *Engine) RenderRequestSelected(req *http.Request, groups, ids []string, seed []byte, token string, allowAttack bool, rw RewriteSet) (Rendered, bool) {
+	if req == nil || req.URL == nil {
+		return Rendered{}, false
+	}
+	return e.RenderRewrittenReq(req.URL.Path, req.Method, groups, ids, seed, token, allowAttack, rw, req)
+}
+
+func (e *Engine) RenderRewrittenReq(path, method string, groups, ids []string, seed []byte, token string, allowAttack bool, rw RewriteSet, req *http.Request) (Rendered, bool) {
+	if req != nil && req.Method != "" {
+		method = req.Method
+	}
+	p, rule, ok := e.LookupRewrittenMethod(path, method, groups, ids, allowAttack, rw, seed)
 	if !ok {
 		return Rendered{}, false
 	}
-	out := p.Render(rule, seed, token)
+	out := p.RenderReq(rule, seed, token, req)
 	if len(rw) > 0 {
 		out.Body = []byte(rw.ApplyBody(p.ID, string(out.Body)))
 	}
@@ -274,7 +296,7 @@ func (e *Engine) StageOf(decoyType string) string {
 
 func DefaultStage(decoyType string) string {
 	switch decoyType {
-	case "env", "canary", "stateful-form", "keyless-ops", "billing-sdk":
+	case "env", "canary", "stateful-form", "keyless-ops", "billing-sdk", "ssrf":
 		return StageCreds
 	case "backup", "debug", "pickled-backups", "shadowed-bytecode", "unpatched-advisory", "packed-js", "source-map":
 		return StageDump

@@ -321,6 +321,7 @@ func (p *Proxy) onResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Res
 			if ierr != nil {
 				return ierr
 			}
+			injected = p.overlayStoredCanaries(injected, seed, ps.Client)
 		}
 		injected = InjectInertComment(injected, mime, comment)
 		if p.blockedBytes(injected) {
@@ -414,15 +415,20 @@ func (p *Proxy) renderPack(req *http.Request, ps *requestCtx) (sinklet.Rendered,
 	if ps != nil && ps.Client != nil {
 		seed, token = ps.Client.Seed, ps.Client.HMACToken
 	}
-	pack, _, ok := p.engine.LookupRewrittenSeed(req.URL.Path, groups, ids, p.allowAttack(ps), rw, seed)
+	pack, _, ok := p.engine.LookupRewrittenMethod(req.URL.Path, req.Method, groups, ids, p.allowAttack(ps), rw, seed)
 	if !ok {
 		return sinklet.Rendered{}, nil, "", false
 	}
 	yamlPath := rw.ToYAML(pack.ID, req.URL.Path)
-	out, ok := p.engine.RenderRewritten(req.URL.Path, groups, ids, seed, token, p.allowAttack(ps), rw)
+	out, ok := p.engine.RenderRewrittenReq(req.URL.Path, req.Method, groups, ids, seed, token, p.allowAttack(ps), rw, req)
 	if !ok {
 		return sinklet.Rendered{}, nil, "", false
 	}
+	var client *db.Client
+	if ps != nil {
+		client = ps.Client
+	}
+	out.Body = p.applyCanaryOverlay(pack, seed, out.Body, client)
 	out.Body = p.sanitize(out.Body)
 	return out, pack, yamlPath, true
 }
@@ -571,7 +577,11 @@ func (p *Proxy) scanCanaryAgainstOrigin(ps *requestCtx, req *http.Request, ip st
 	if p.db == nil || req == nil {
 		return
 	}
-	for _, cand := range canaryCandidates(peekRequestHaystack(req)) {
+	haystack := peekRequestHaystack(req)
+	if p.scanSSRFCanary(ps, req, ip, haystack) {
+		return
+	}
+	for _, cand := range canaryCandidates(haystack) {
 		rec, err := p.db.LookupCanaryOptional(cand)
 		if err != nil {
 			slog.Warn("canary lookup failed, fail-open", "err", err)
@@ -584,28 +594,108 @@ func (p *Proxy) scanCanaryAgainstOrigin(ps *requestCtx, req *http.Request, ip st
 		if err != nil {
 			continue
 		}
-		g, _ := p.db.JoinGroupByToken(owner.HMACToken, ip)
-		groupID := ""
-		if g != nil {
-			groupID = g.ID
+		if rec.ClientID == db.OperatorClientID && ps != nil && ps.Client != nil {
+			owner = ps.Client
 		}
-		clientID := owner.ID
-		if ps != nil && ps.Client != nil {
-			clientID = ps.Client.ID
-			if ps.Client.HMACToken != owner.HMACToken {
-				_, _ = p.db.JoinGroupByToken(owner.HMACToken, ip)
-			}
-		}
-		_ = p.db.RecordTrip(tripWithHTTP(db.Trip{
-			ClientID:  clientID,
-			GroupID:   groupID,
-			DecoyType: "canary",
-			IP:        ip,
-			Path:      req.URL.Path,
-		}, req, origHostOf(ps, req)))
-		p.afterTrip(owner, groupID, true, "canary-reuse", siteOf(ps))
+		p.recordCanaryReuse(ps, req, ip, owner)
 		return
 	}
+}
+
+func (p *Proxy) scanSSRFCanary(ps *requestCtx, req *http.Request, ip, haystack string) bool {
+	if haystack == "" {
+		return false
+	}
+	creds, err := p.db.GetSSRFCanary()
+	if err != nil {
+		slog.Warn("ssrf canary lookup failed, fail-open", "err", err)
+		return false
+	}
+	for _, tok := range creds.WatchValues() {
+		if strings.Contains(haystack, tok) {
+			var owner *db.Client
+			if ps != nil {
+				owner = ps.Client
+			}
+			p.recordCanaryReuse(ps, req, ip, owner)
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Proxy) ssrfOverlay() map[string]string {
+	if p == nil || p.db == nil {
+		return nil
+	}
+	creds, err := p.db.GetSSRFCanary()
+	if err != nil {
+		slog.Warn("ssrf canary load failed, using hmac bait", "err", err)
+		return nil
+	}
+	return creds.Overlay()
+}
+
+func (p *Proxy) overlayStoredCanaries(body []byte, seed []byte, client *db.Client) []byte {
+	if p == nil || p.engine == nil || len(body) == 0 {
+		return body
+	}
+	for _, pack := range p.engine.Packs() {
+		body = p.applyCanaryOverlay(pack, seed, body, client)
+	}
+	return body
+}
+
+func (p *Proxy) applyCanaryOverlay(pack *sinklet.Pack, seed, body []byte, client *db.Client) []byte {
+	if pack == nil {
+		return body
+	}
+	overlay := map[string]string{}
+	if client != nil && p.db != nil {
+		got, err := p.db.CanaryOverlay(client.ID, pack.Type)
+		if err != nil {
+			slog.Warn("canary overlay load failed, using hmac bait", "err", err)
+		} else {
+			for k, v := range got {
+				overlay[k] = v
+			}
+		}
+	}
+	if pack.Type == "ssrf" {
+		for k, v := range p.ssrfOverlay() {
+			overlay[k] = v
+		}
+	}
+	return pack.OverlayBody(body, seed, overlay)
+}
+
+func (p *Proxy) recordCanaryReuse(ps *requestCtx, req *http.Request, ip string, owner *db.Client) {
+	if owner == nil && ps != nil {
+		owner = ps.Client
+	}
+	if owner == nil {
+		return
+	}
+	g, _ := p.db.JoinGroupByToken(owner.HMACToken, ip)
+	groupID := ""
+	if g != nil {
+		groupID = g.ID
+	}
+	clientID := owner.ID
+	if ps != nil && ps.Client != nil {
+		clientID = ps.Client.ID
+		if ps.Client.HMACToken != owner.HMACToken {
+			_, _ = p.db.JoinGroupByToken(owner.HMACToken, ip)
+		}
+	}
+	_ = p.db.RecordTrip(tripWithHTTP(db.Trip{
+		ClientID:  clientID,
+		GroupID:   groupID,
+		DecoyType: "canary",
+		IP:        ip,
+		Path:      req.URL.Path,
+	}, req, origHostOf(ps, req)))
+	p.afterTrip(owner, groupID, true, "canary-reuse", siteOf(ps))
 }
 
 func decoyResponse() *ShortCircuit {

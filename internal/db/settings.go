@@ -82,11 +82,7 @@ func (s *Store) GetSettings() (Settings, error) {
 }
 
 func (s *Store) PutSettings(in Settings) error {
-	if s == nil {
-		return nil
-	}
-	now := time.Now().Unix()
-	pairs := [][2]string{
+	return s.putSettingsPairs([][2]string{
 		{"policy", in.Policy},
 		{"default_mode", in.DefaultMode},
 		{"after_trip", in.AfterTrip},
@@ -94,15 +90,7 @@ func (s *Store) PutSettings(in Settings) error {
 		{"isolate_origin", in.IsolateOrigin},
 		{"attack_mode_acknowledged", bool01(in.AttackAck)},
 		{"default_sinklet_ids", marshalJSON(in.SinkletIDs)},
-	}
-	for _, p := range pairs {
-		if _, err := s.Exec(`INSERT INTO settings(key, value, updated_at) VALUES(?,?,?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
-			p[0], p[1], now); err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 func (s *Store) SeedSettings(in Settings) error {
@@ -124,4 +112,19 @@ func bool01(v bool) string {
 		return "1"
 	}
 	return "0"
+}
+
+func (s *Store) putSettingsPairs(pairs [][2]string) error {
+	if s == nil {
+		return nil
+	}
+	now := time.Now().Unix()
+	for _, p := range pairs {
+		if _, err := s.Exec(`INSERT INTO settings(key, value, updated_at) VALUES(?,?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+			p[0], p[1], now); err != nil {
+			return err
+		}
+	}
+	return nil
 }

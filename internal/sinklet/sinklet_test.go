@@ -3,6 +3,7 @@ package sinklet
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,7 @@ func TestLoadPacks(t *testing.T) {
 		"git", "env", "backup", "debug", "actuator", "swagger", "phpinfo", "wordpress",
 		"unclonable-repository", "pickled-backups", "stateful-form",
 		"shadowed-bytecode", "unpatched-advisory", "keyless-ops", "billing-sdk",
-		"packed-js", "source-map",
+		"packed-js", "source-map", "ssrf",
 	}
 	have := map[string]bool{}
 	attackSeen := false
@@ -445,6 +446,12 @@ func TestPackedJSAndSourceMapAreInert(t *testing.T) {
 	if !bytes.Contains(mp.Body, []byte(CanaryHex(seed, "source-map", "map_token", 32))) {
 		t.Fatal("map missing canary")
 	}
+	if !bytes.Contains(mp.Body, []byte("/internal/preview?url=")) || !bytes.Contains(mp.Body, []byte("POST /internal/fetch")) {
+		t.Fatalf("map must plant fetch-shaped ssrf endpoints: %s", mp.Body)
+	}
+	if bytes.Contains(mp.Body, []byte("169.254.169.254")) {
+		t.Fatal("source map must not plant link-local metadata")
+	}
 	if bytes.Contains(mp.Body, []byte("eval(")) || bytes.Contains(bytes.ToLower(mp.Body), []byte("<script")) {
 		t.Fatalf("map must stay inert: %s", mp.Body)
 	}
@@ -459,5 +466,97 @@ func TestPackedJSAndSourceMapAreInert(t *testing.T) {
 				t.Fatalf("pack %s claims origin path %s", p.ID, path)
 			}
 		}
+	}
+}
+
+func TestSSRFPackFetchEndpoints(t *testing.T) {
+	e, err := Load(DiscoverDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := []byte("ssrf-seed-GGGGGGGGGGGGGGGG")
+	preview, ok := e.Render("/internal/preview", nil, seed, "tok")
+	if !ok || !bytes.Contains(preview.Body, []byte(`"service": "preview"`)) {
+		t.Fatalf("preview %+v", preview)
+	}
+	if preview.StrongSignal() {
+		t.Fatal("empty preview must not trip immediately")
+	}
+	if _, ok := e.Render("/internal/fetch", nil, seed, "tok"); ok {
+		t.Fatal("GET must not match POST-only /internal/fetch")
+	}
+
+	postReq := httptest.NewRequest(http.MethodPost, "http://example.test/internal/fetch", strings.NewReader(`url=`))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	posted, ok := e.RenderRequest(postReq, nil, seed, "tok")
+	if !ok || !bytes.Contains(posted.Body, []byte(`"service": "fetch"`)) {
+		t.Fatalf("post fetch %+v", posted)
+	}
+	if posted.StrongSignal() {
+		t.Fatal("empty post fetch must not trip immediately")
+	}
+
+	ak := FormatCanary(seed, "ssrf", CanarySpec{Name: "access_key_id", Kind: canaryKindAWSAccessKey})
+	if !strings.HasPrefix(ak, "ASIA") || len(ak) != 20 {
+		t.Fatalf("access key format %q", ak)
+	}
+	if FormatCanary(seed, "ssrf", CanarySpec{Name: "access_key_id", Kind: canaryKindAWSAccessKey}) != ak {
+		t.Fatal("aws access key not stable")
+	}
+
+	metaReq := httptest.NewRequest(http.MethodGet, "http://example.test/internal/preview?url=/latest/meta-data/iam/security-credentials/", nil)
+	creds, ok := e.RenderRequest(metaReq, nil, seed, "tok")
+	if !ok || !creds.StrongSignal() {
+		t.Fatalf("metadata-shaped preview %+v", creds)
+	}
+	if !bytes.Contains(creds.Body, []byte(ak)) || !bytes.Contains(creds.Body, []byte(`"Code": "Success"`)) {
+		t.Fatalf("credentials body %s", creds.Body)
+	}
+
+	postMeta := httptest.NewRequest(http.MethodPost, "http://example.test/internal/fetch", strings.NewReader(`{"url":"/latest/meta-data/iam/security-credentials/app-instance"}`))
+	postMeta.Header.Set("Content-Type", "application/json")
+	postCreds, ok := e.RenderRequest(postMeta, nil, seed, "tok")
+	if !ok || !postCreds.StrongSignal() || !bytes.Contains(postCreds.Body, []byte(ak)) {
+		t.Fatalf("metadata-shaped post %+v", postCreds)
+	}
+
+	var pack *Pack
+	for _, p := range e.Packs() {
+		if p.ID == "ssrf" {
+			pack = p
+			break
+		}
+	}
+	if pack == nil {
+		t.Fatal("ssrf pack missing")
+	}
+	if pack.Stage != StageCreds {
+		t.Fatalf("stage %s", pack.Stage)
+	}
+	if pack.PrimaryPath() != "/internal/preview" {
+		t.Fatalf("primary %s", pack.PrimaryPath())
+	}
+	over := pack.OverlayBody(creds.Body, seed, map[string]string{
+		"access_key_id":     "AKIAIOSFODNN7EXAMPLE",
+		"secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+	})
+	if !bytes.Contains(over, []byte("AKIAIOSFODNN7EXAMPLE")) {
+		t.Fatalf("overlay missed: %s", over)
+	}
+	if bytes.Contains(over, []byte(ak)) {
+		t.Fatal("hmac access key still present after overlay")
+	}
+
+	for path, rule := range pack.exact {
+		out := pack.Render(rule, seed, "tok")
+		if bytes.Contains(out.Body, []byte("169.254.169.254")) {
+			t.Fatalf("%s planted link-local metadata", path)
+		}
+		if bytes.Contains(out.Body, []byte("/latest/meta-data")) {
+			t.Fatalf("%s planted IMDS path %s", path, out.Body)
+		}
+	}
+	if DefaultStage("ssrf") != StageCreds || e.StageOf("ssrf") != StageCreds {
+		t.Fatal("ssrf must be creds stage")
 	}
 }

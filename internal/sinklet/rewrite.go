@@ -108,6 +108,32 @@ func pathUnder(prefix, p string) bool {
 	return p == prefix || strings.HasPrefix(p, prefix+"/")
 }
 
+// PrimaryRewrite maps an operator-chosen live primary path onto a prefix rewrite.
+// drop means the pack should use YAML paths on this site.
+func PrimaryRewrite(pack *Pack, live string) (from, to string, drop bool) {
+	if pack == nil {
+		return "", "", true
+	}
+	yamlP := normalizePath(pack.PrimaryPath())
+	live = normalizePath(live)
+	if yamlP == "" || yamlP == "/" {
+		return "", "", true
+	}
+	if live == "" || live == "/" || live == yamlP {
+		return yamlP, yamlP, true
+	}
+	owned := strings.TrimSuffix(normalizePath(pack.OwnedPrefix(yamlP)), "/")
+	rest := strings.TrimPrefix(yamlP, owned)
+	if owned != "" && owned != yamlP && strings.HasPrefix(rest, "/") && strings.HasSuffix(live, rest) {
+		to = strings.TrimSuffix(live[:len(live)-len(rest)], "/")
+		if to == "" {
+			to = live
+		}
+		return owned, to, to == owned
+	}
+	return yamlP, live, false
+}
+
 // OwnedPrefix is the pack tree that should move together when origin owns yamlPath.
 func (p *Pack) OwnedPrefix(yamlPath string) string {
 	if p == nil {

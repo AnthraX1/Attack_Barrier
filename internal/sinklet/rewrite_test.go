@@ -19,6 +19,37 @@ func TestRewriteSetMovesPrefixAndAbandonsOld(t *testing.T) {
 	}
 }
 
+func TestPrimaryRewriteExactAndPrefix(t *testing.T) {
+	e, err := Load(DiscoverDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var git, celery *Pack
+	for _, p := range e.Packs() {
+		switch p.ID {
+		case "git":
+			git = p
+		case "pickled-backups":
+			celery = p
+		}
+	}
+	if git == nil || celery == nil {
+		t.Fatal("missing packs")
+	}
+	from, to, drop := PrimaryRewrite(git, "/.git/HEAD")
+	if !drop {
+		t.Fatalf("identity git %s %s drop=%v", from, to, drop)
+	}
+	from, to, drop = PrimaryRewrite(git, "/hidden/HEAD")
+	if drop || from == to {
+		t.Fatalf("git move %s %s drop=%v", from, to, drop)
+	}
+	from, to, drop = PrimaryRewrite(celery, "/internal/celery-aa11")
+	if drop || from != "/internal/celery" || to != "/internal/celery-aa11" {
+		t.Fatalf("celery %s %s drop=%v", from, to, drop)
+	}
+}
+
 func TestOwnedPrefixUsesSharedDirectory(t *testing.T) {
 	e, err := Load(DiscoverDir())
 	if err != nil {

@@ -48,7 +48,7 @@ func (p *Pack) MaterializeCanaries(seed []byte) []MaterializedCanary {
 			PackID: p.ID,
 			Type:   p.Type,
 			Name:   spec.Name,
-			Value:  CanaryHex(seed, p.ID, spec.Name, spec.Length),
+			Value:  FormatCanary(seed, p.ID, spec),
 		})
 	}
 	return out
@@ -63,7 +63,7 @@ func expand(s string, p *Pack, seed []byte, token string) string {
 		return s
 	}
 	for _, spec := range p.Canaries {
-		val := CanaryHex(seed, p.ID, spec.Name, spec.Length)
+		val := FormatCanary(seed, p.ID, spec)
 		s = strings.ReplaceAll(s, "{{canary:"+spec.Name+"}}", val)
 		s = strings.ReplaceAll(s, "{{hmac:"+spec.Name+"}}", val)
 	}

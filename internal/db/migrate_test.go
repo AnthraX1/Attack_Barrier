@@ -34,6 +34,9 @@ func TestMigrateSQLiteToSQLite(t *testing.T) {
 	if err := src.PutSettings(Settings{Policy: "observe", DefaultMode: "pass-through", AfterTrip: "labyrinth", TripThreshold: 2, SinkletIDs: []string{"git", "env"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := src.PutSSRFCanary(SSRFCanary{Role: "prod-worker", AccessKeyID: "AKIAIOSFODNN7EXAMPLE", SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}); err != nil {
+		t.Fatal(err)
+	}
 
 	dst := mustOpen(t)
 	got, err := Migrate(src, dst)
@@ -43,7 +46,7 @@ func TestMigrateSQLiteToSQLite(t *testing.T) {
 	if got.Rows == 0 {
 		t.Fatal("copied no rows")
 	}
-	if got.Tables["clients"] != 1 || got.Tables["trips"] < 1 || got.Tables["sites"] != 1 {
+	if got.Tables["clients"] != 2 || got.Tables["trips"] < 1 || got.Tables["sites"] != 1 {
 		t.Fatalf("tables %+v", got.Tables)
 	}
 
@@ -74,16 +77,20 @@ func TestMigrateSQLiteToSQLite(t *testing.T) {
 	if err != nil || st.TripThreshold != 2 || len(st.SinkletIDs) != 2 {
 		t.Fatalf("settings %+v %v", st, err)
 	}
+	aws, err := dst.GetSSRFCanary()
+	if err != nil || aws.AccessKeyID != "AKIAIOSFODNN7EXAMPLE" || aws.Role != "prod-worker" {
+		t.Fatalf("aws canary %+v %v", aws, err)
+	}
 
 	again, err := Migrate(src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Tables["clients"] != 1 {
+	if again.Tables["clients"] != 2 {
 		t.Fatalf("rerun should still see source rows, got %+v", again.Tables)
 	}
 	counts, err := dst.Counts()
-	if err != nil || counts.Clients != 1 {
+	if err != nil || counts.Clients != 2 {
 		t.Fatalf("idempotent dest counts %+v %v", counts, err)
 	}
 }

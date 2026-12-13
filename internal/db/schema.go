@@ -116,4 +116,13 @@ CREATE TABLE IF NOT EXISTS path_rewrites (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (hostname, pack_id, from_prefix)
 );
+
+CREATE TABLE IF NOT EXISTS suppressed_plants (
+  client_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  decoy_type TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (client_id, kind, decoy_type, name)
+);
 `

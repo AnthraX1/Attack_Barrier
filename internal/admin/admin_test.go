@@ -12,6 +12,7 @@ import (
 	"github.com/AnthraX1/Attack_Barrier/internal/config"
 	"github.com/AnthraX1/Attack_Barrier/internal/db"
 	"github.com/AnthraX1/Attack_Barrier/internal/mode"
+	"github.com/AnthraX1/Attack_Barrier/internal/sinklet"
 )
 
 func TestEnsureCredHashOnlyAndOnce(t *testing.T) {
@@ -342,5 +343,185 @@ func TestAdminSiteAndSettingsPersist(t *testing.T) {
 	got = cat.Lookup("app.example.local")
 	if got.Origin != "http://127.0.0.1:9001" || got.ShouldInjectComments() || got.SinkletIDs[0] != "env" {
 		t.Fatalf("live site %+v ids=%v", got, got.SinkletIDs)
+	}
+}
+
+func TestAdminSiteDecoyPathsRewritePack(t *testing.T) {
+	dir := t.TempDir()
+	cred, err := EnsureCred(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	engine, err := sinklet.Load(sinklet.DiscoverDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := store.Identify("", "", "10.0.0.4", "ua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.EnsureDecoys(c, []db.DecoyDef{{Type: "ssrf", Path: "/internal/preview"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cat := config.NewCatalog(nil)
+	srv, err := New("127.0.0.1:0", Options{Cred: cred, DB: store, Catalog: cat, Engine: engine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := func(method, path, body string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.SetBasicAuth("admin", cred.PasswordOnce)
+		srv.Handler.ServeHTTP(rr, req)
+		return rr
+	}
+	rr := auth(http.MethodPost, "/api/sites", `{"hostname":"app.example.local","origin":"http://127.0.0.1:9000","preserve_host":true,"inject_comments":true,"sinklet_ids":["ssrf"],"decoys":[{"type":"ssrf","path":"/imds-bait"}],"sinklet_paths":{"ssrf":"/imds-bait"}}`)
+	if rr.Code != 200 {
+		t.Fatalf("create %d %s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		Site struct {
+			SinkletPaths map[string]string `json:"sinklet_paths"`
+			Decoys       []db.SiteDecoy    `json:"decoys"`
+		} `json:"site"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Site.SinkletPaths["ssrf"] != "/imds-bait" {
+		t.Fatalf("live path %+v", payload.Site.SinkletPaths)
+	}
+	rows, err := store.ListPathRewrites("app.example.local")
+	if err != nil || len(rows) != 1 || rows[0].ToPrefix != "/imds-bait" {
+		t.Fatalf("rewrites %+v %v", rows, err)
+	}
+	asg, err := store.ListAssignments(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range asg {
+		if a.DecoyType == "ssrf" && a.Path == "/imds-bait" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("assignment not remapped %+v", asg)
+	}
+}
+
+func TestAdminDecoyAndCanaryCRUD(t *testing.T) {
+	dir := t.TempDir()
+	cred, err := EnsureCred(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	c, _, err := store.Identify("", "", "10.0.0.8", "ua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New("127.0.0.1:0", Options{Cred: cred, DB: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := func(method, path, body string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.SetBasicAuth("admin", cred.PasswordOnce)
+		srv.Handler.ServeHTTP(rr, req)
+		return rr
+	}
+	rr := auth(http.MethodPost, "/api/decoys", `{"client_id":"`+c.ID+`","decoy_type":"git","path":"/.git/HEAD"}`)
+	if rr.Code != 200 {
+		t.Fatalf("create decoy %d %s", rr.Code, rr.Body.String())
+	}
+	var created struct {
+		Decoy db.DecoyAssignment `json:"decoy"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil || created.Decoy.ID == "" {
+		t.Fatalf("create body %s %v", rr.Body.String(), err)
+	}
+	rr = auth(http.MethodPost, "/api/decoys", `{"client_id":"`+c.ID+`","decoy_type":"git","path":"/.git/config"}`)
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("dup decoy %d %s", rr.Code, rr.Body.String())
+	}
+	rr = auth(http.MethodPut, "/api/decoys/"+created.Decoy.ID, `{"decoy_type":"git","path":"/.git/config"}`)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "/.git/config") {
+		t.Fatalf("put decoy %d %s", rr.Code, rr.Body.String())
+	}
+	rr = auth(http.MethodPut, "/api/canaries", `{"value":"secret-1","client_id":"`+c.ID+`","decoy_type":"env","name":"db_password"}`)
+	if rr.Code != 200 {
+		t.Fatalf("create canary %d %s", rr.Code, rr.Body.String())
+	}
+	rr = auth(http.MethodPut, "/api/canaries", `{"value":"secret-2","previous_value":"secret-1","client_id":"`+c.ID+`","decoy_type":"env","name":"db_password"}`)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "secret-2") {
+		t.Fatalf("put canary %d %s", rr.Code, rr.Body.String())
+	}
+	rr = auth(http.MethodDelete, "/api/canaries", `{"value":"secret-2"}`)
+	if rr.Code != 200 {
+		t.Fatalf("delete canary %d %s", rr.Code, rr.Body.String())
+	}
+	if row, err := store.LookupCanaryOptional("secret-2"); err != nil || row != nil {
+		t.Fatalf("canary still present %+v %v", row, err)
+	}
+	rr = auth(http.MethodDelete, "/api/decoys/"+created.Decoy.ID, "")
+	if rr.Code != 200 {
+		t.Fatalf("delete decoy %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestAdminSSRFCanaryPersist(t *testing.T) {
+	dir := t.TempDir()
+	cred, err := EnsureCred(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	srv, err := New("127.0.0.1:0", Options{Cred: cred, DB: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := func(method, path, body string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.SetBasicAuth("admin", cred.PasswordOnce)
+		srv.Handler.ServeHTTP(rr, req)
+		return rr
+	}
+	rr := auth(http.MethodGet, "/api/ssrf-canary", "")
+	if rr.Code != 200 {
+		t.Fatalf("get %d %s", rr.Code, rr.Body.String())
+	}
+	rr = auth(http.MethodPut, "/api/ssrf-canary", `{"role":"prod-worker","access_key_id":"AKIAIOSFODNN7EXAMPLE","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY","session_token":"FwoGZXIvYXdzEFwaDexampletokenvalue12"}`)
+	if rr.Code != 200 {
+		t.Fatalf("put %d %s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		OK         bool          `json:"ok"`
+		SSRFCanary db.SSRFCanary `json:"ssrf_canary"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !payload.OK || payload.SSRFCanary.AccessKeyID != "AKIAIOSFODNN7EXAMPLE" || payload.SSRFCanary.Role != "prod-worker" {
+		t.Fatalf("%+v", payload)
+	}
+	got, err := store.GetSSRFCanary()
+	if err != nil || got.SecretAccessKey != "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" {
+		t.Fatalf("store %+v %v", got, err)
 	}
 }

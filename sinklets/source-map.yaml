@@ -45,7 +45,7 @@ paths:
     status: 200
     mime: application/json
     body: |
-      {"version":3,"file":"app.min.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"AAAA","sourcesContent":["/* not live source; next=/internal/sourcemaps/orig/{{canary:orig_id}}.js token={{canary:map_token}} */"]}
+      {"version":3,"file":"app.min.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"AAAA","sourcesContent":["/* not live source; next=/internal/sourcemaps/orig/{{canary:orig_id}}.js token={{canary:map_token}} preview=GET /internal/preview?url= fetch=POST /internal/fetch */"]}
 canaries:
   - name: map_token
     length: 32
@@ -62,4 +62,4 @@ follow_through:
     status: 200
     mime: application/json
     body: |
-      {"version":3,"file":"chunk.0.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"","sourcesContent":["/* empty; token={{canary:map_token}} */"]}
+      {"version":3,"file":"chunk.0.js","sources":["/internal/sourcemaps/orig/{{canary:orig_id}}.js"],"names":[],"mappings":"","sourcesContent":["/* empty; token={{canary:map_token}} preview=GET /internal/preview?url= fetch=POST /internal/fetch */"]}
