@@ -7,6 +7,9 @@
 *.dll
 *.so
 *.dylib
+*.o
+*.a
+*.bin
 
 # Test binary, built with `go test -c`
 *.test
@@ -28,6 +31,8 @@ go.work.sum
 
 # env file
 .env
+.env.*
+!.env.example
 
 # runtime data (SQLite, admin credential, HMAC key)
 /data/
@@ -38,11 +43,50 @@ go.work.sum
 # local binary
 /attack-barrier
 
-# frontend
+# frontend build / deps
 /web/node_modules/
 /web/.next/
 /web/out/
+/web/*.tsbuildinfo
+*.tsbuildinfo
+
+# embedded operator UI build (keep placeholder)
+/internal/admin/webui/dist/**
+!/internal/admin/webui/dist/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.Python
+*.egg-info/
+.eggs/
+.venv/
+venv/
+
+# temp / logs / caches
+*.tmp
+*.temp
+*.log
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+.tmp/
+tmp/
+temp/
+
+# OS junk
+.DS_Store
+Thumbs.db
+Desktop.ini
 
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
+*.code-workspace
+
+# agent guidance
+AGENTS.md
